@@ -1,0 +1,914 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { AdminRouteUpdateInput } from "../adminValidation.ts";
+import { AdminInputError, AdminNotFoundError } from "./errors.ts";
+import {
+  getSingleRelatedRecord,
+  isNullableDatabaseString,
+  isNullableFiniteNumber,
+  isPlainRecord,
+} from "./helpers.ts";
+import type {
+  AdminRouteChangeProposalPointRecord,
+  AdminRouteChangeProposalRecord,
+  AdminRouteChangeProposalType,
+  AdminRouteManagementData,
+  AdminRoutePointRecord,
+  AdminRouteRecord,
+  AdminRouteStopRecord,
+  AdminTransitModerationStatus,
+  AdminTransitPointRecord,
+  AdminTransportTypeRecord,
+} from "./types.ts";
+
+const proposalTypes = [
+  "insert_point",
+  "extend_route",
+  "combined",
+  "remove_points",
+] as const satisfies readonly AdminRouteChangeProposalType[];
+
+function isProposalType(
+  value: unknown,
+): value is AdminRouteChangeProposalType {
+  return (
+    typeof value === "string" &&
+    proposalTypes.some((proposalType) => proposalType === value)
+  );
+}
+
+function requireString(
+  value: unknown,
+  fieldLabel: string,
+): string {
+  if (typeof value !== "string") {
+    throw new Error(`${fieldLabel} must be a string.`);
+  }
+
+  return value;
+}
+
+function requireFiniteNumber(
+  value: unknown,
+  fieldLabel: string,
+): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${fieldLabel} must be a finite number.`);
+  }
+
+  return value;
+}
+
+function requireSafeInteger(
+  value: unknown,
+  fieldLabel: string,
+): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new Error(`${fieldLabel} must be a safe integer.`);
+  }
+
+  return value;
+}
+
+function requireNullableString(
+  value: unknown,
+  fieldLabel: string,
+): string | null {
+  if (!isNullableDatabaseString(value)) {
+    throw new Error(`${fieldLabel} must be a string or null.`);
+  }
+
+  return value;
+}
+
+function requireNullableFiniteNumber(
+  value: unknown,
+  fieldLabel: string,
+): number | null {
+  if (!isNullableFiniteNumber(value)) {
+    throw new Error(`${fieldLabel} must be a finite number or null.`);
+  }
+
+  return value;
+}
+
+function requireNullableSafeInteger(
+  value: unknown,
+  fieldLabel: string,
+): number | null {
+  if (value === null) return null;
+
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new Error(`${fieldLabel} must be a safe integer or null.`);
+  }
+
+  return value;
+}
+
+function requireNullableBoolean(
+  value: unknown,
+  fieldLabel: string,
+): boolean | null {
+  if (value === null) return null;
+
+  if (typeof value !== "boolean") {
+    throw new Error(`${fieldLabel} must be a boolean or null.`);
+  }
+
+  return value;
+}
+
+function requireModerationStatus(
+  value: unknown,
+  fieldLabel: string,
+): AdminTransitModerationStatus {
+  if (
+    value !== "pending" &&
+    value !== "approved" &&
+    value !== "rejected"
+  ) {
+    throw new Error(`${fieldLabel} contains an invalid moderation status.`);
+  }
+
+  return value;
+}
+
+function parseTransportTypeRelation(
+  value: unknown,
+  fieldLabel: string,
+): { name: string; color: string } | null {
+  const related = getSingleRelatedRecord(value, fieldLabel);
+  if (!related) return null;
+
+  return {
+    name: requireString(related.name, `${fieldLabel}.name`),
+    color: requireString(related.color, `${fieldLabel}.color`),
+  };
+}
+
+function parseTransportTypeRecord(
+  value: unknown,
+): AdminTransportTypeRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error("Transport type query returned an invalid record.");
+  }
+
+  return {
+    id: requireSafeInteger(value.id, "Transport type id"),
+    name: requireString(value.name, "Transport type name"),
+    color: requireString(value.color, "Transport type color"),
+  };
+}
+
+function parseRoutePointRecord(
+  value: unknown,
+  fieldLabel: string,
+): AdminRoutePointRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error(`${fieldLabel} returned an invalid point.`);
+  }
+
+  return {
+    id: requireSafeInteger(value.id, `${fieldLabel}.id`),
+    name: requireString(value.name, `${fieldLabel}.name`),
+    latitude: requireFiniteNumber(value.latitude, `${fieldLabel}.latitude`),
+    longitude: requireFiniteNumber(value.longitude, `${fieldLabel}.longitude`),
+    is_approved:
+      typeof value.is_approved === "boolean"
+        ? value.is_approved
+        : (() => {
+            throw new Error(`${fieldLabel}.is_approved must be a boolean.`);
+          })(),
+    moderation_status: requireModerationStatus(
+      value.moderation_status,
+      `${fieldLabel}.moderation_status`,
+    ),
+  };
+}
+
+function parseAdminTransitPoint(
+  value: unknown,
+  fieldLabel: string,
+): AdminTransitPointRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error(`${fieldLabel} returned an invalid transit point.`);
+  }
+
+  const point: AdminTransitPointRecord = {
+    id: requireSafeInteger(value.id, `${fieldLabel}.id`),
+    name: requireString(value.name, `${fieldLabel}.name`),
+    latitude: requireFiniteNumber(value.latitude, `${fieldLabel}.latitude`),
+    longitude: requireFiniteNumber(value.longitude, `${fieldLabel}.longitude`),
+    transport_type_id: requireNullableSafeInteger(
+      value.transport_type_id,
+      `${fieldLabel}.transport_type_id`,
+    ),
+    is_active: requireNullableBoolean(value.is_active, `${fieldLabel}.is_active`),
+    is_approved: requireNullableBoolean(
+      value.is_approved,
+      `${fieldLabel}.is_approved`,
+    ),
+    is_banned: requireNullableBoolean(value.is_banned, `${fieldLabel}.is_banned`),
+    is_deleted: requireNullableBoolean(value.is_deleted, `${fieldLabel}.is_deleted`),
+    moderation_status: requireModerationStatus(
+      value.moderation_status,
+      `${fieldLabel}.moderation_status`,
+    ),
+    moderation_note: requireNullableString(
+      value.moderation_note,
+      `${fieldLabel}.moderation_note`,
+    ),
+    transport_types: parseTransportTypeRelation(
+      value.transport_types,
+      `${fieldLabel}.transport_types`,
+    ),
+  };
+
+  if ("description" in value) {
+    point.description = requireNullableString(
+      value.description,
+      `${fieldLabel}.description`,
+    );
+  }
+
+  if ("stop_type" in value) {
+    const stopType = value.stop_type;
+
+    if (
+      stopType !== null &&
+      stopType !== "road_stop" &&
+      stopType !== "train_station"
+    ) {
+      throw new Error(`${fieldLabel}.stop_type is invalid.`);
+    }
+
+    point.stop_type = stopType;
+  }
+
+  return point;
+}
+
+function parseAdminRouteStop(value: unknown): AdminRouteStopRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error("Admin route query returned an invalid route stop.");
+  }
+
+  const terminalRelation = getSingleRelatedRecord(
+    value.terminals,
+    "Route stop terminal relation",
+  );
+  const stopRelation = getSingleRelatedRecord(
+    value.stops,
+    "Route stop stop relation",
+  );
+
+  let terminal: AdminRoutePointRecord | null = null;
+  let stop: AdminRouteStopRecord["stops"] = null;
+
+  if (terminalRelation) {
+    terminal = parseRoutePointRecord(
+      terminalRelation,
+      "Route stop terminal",
+    );
+  }
+
+  if (stopRelation) {
+    const parsedPoint = parseRoutePointRecord(
+      stopRelation,
+      "Route stop stop",
+    );
+    const stopType = stopRelation.stop_type;
+
+    if (
+      stopType !== "road_stop" &&
+      stopType !== "train_station"
+    ) {
+      throw new Error("Route stop stop_type is invalid.");
+    }
+
+    stop = {
+      ...parsedPoint,
+      description: requireNullableString(
+        stopRelation.description,
+        "Route stop description",
+      ),
+      stop_type: stopType,
+    };
+  }
+
+  return {
+    id: requireSafeInteger(value.id, "Route stop id"),
+    route_id: requireSafeInteger(value.route_id, "Route stop route_id"),
+    stop_order: requireSafeInteger(value.stop_order, "Route stop stop_order"),
+    terminal_id: requireNullableSafeInteger(
+      value.terminal_id,
+      "Route stop terminal_id",
+    ),
+    stop_id: requireNullableSafeInteger(value.stop_id, "Route stop stop_id"),
+    terminals: terminal,
+    stops: stop,
+  };
+}
+
+function parseAdminRouteRecord(value: unknown): AdminRouteRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error("Admin route query returned an invalid route record.");
+  }
+
+  if (!Array.isArray(value.route_stops)) {
+    throw new Error("Admin route query returned invalid stop data.");
+  }
+
+  const variantRelation = getSingleRelatedRecord(
+    value.transport_variants,
+    "Route transport variant relation",
+  );
+
+  let transportVariant: AdminRouteRecord["transport_variants"] = null;
+
+  if (variantRelation) {
+    const fareModel = variantRelation.fare_model;
+
+    if (fareModel !== "distance" && fareModel !== "matrix") {
+      throw new Error("Route transport variant has an invalid fare model.");
+    }
+
+    transportVariant = {
+      id: requireSafeInteger(variantRelation.id, "Route variant id"),
+      code: requireString(variantRelation.code, "Route variant code"),
+      name: requireString(variantRelation.name, "Route variant name"),
+      fare_model: fareModel,
+    };
+  }
+
+  return {
+    id: requireSafeInteger(value.id, "Route id"),
+    name: requireString(value.name, "Route name"),
+    transport_type_id: requireSafeInteger(
+      value.transport_type_id,
+      "Route transport_type_id",
+    ),
+    is_active:
+      typeof value.is_active === "boolean"
+        ? value.is_active
+        : (() => {
+            throw new Error("Route is_active must be a boolean.");
+          })(),
+    is_approved:
+      typeof value.is_approved === "boolean"
+        ? value.is_approved
+        : (() => {
+            throw new Error("Route is_approved must be a boolean.");
+          })(),
+    is_banned:
+      typeof value.is_banned === "boolean"
+        ? value.is_banned
+        : (() => {
+            throw new Error("Route is_banned must be a boolean.");
+          })(),
+    is_deleted:
+      typeof value.is_deleted === "boolean"
+        ? value.is_deleted
+        : (() => {
+            throw new Error("Route is_deleted must be a boolean.");
+          })(),
+    moderation_status: requireModerationStatus(
+      value.moderation_status,
+      "Route moderation_status",
+    ),
+    moderation_note: requireNullableString(
+      value.moderation_note,
+      "Route moderation_note",
+    ),
+    transport_types: parseTransportTypeRelation(
+      value.transport_types,
+      "Route transport_types",
+    ),
+    transport_variants: transportVariant,
+    route_stops: value.route_stops.map(parseAdminRouteStop).sort(
+      (left, right) => left.stop_order - right.stop_order,
+    ),
+  };
+}
+
+export async function getAdminRoutes(
+  client: SupabaseClient,
+): Promise<AdminRouteRecord[]> {
+  const { data, error } = await client
+    .from("routes")
+    .select(
+      `
+      id,
+      name,
+      transport_type_id,
+      is_active,
+      is_approved,
+      is_banned,
+      is_deleted,
+      moderation_status,
+      moderation_note,
+      transport_types ( name, color ),
+      transport_variants ( id, code, name, fare_model ),
+      route_stops (
+        id,
+        route_id,
+        stop_order,
+        terminal_id,
+        stop_id,
+        terminals ( id, name, latitude, longitude, is_approved, moderation_status ),
+        stops ( id, name, description, stop_type, latitude, longitude, is_approved, moderation_status )
+      )
+    `,
+    )
+    .order("name", { ascending: true })
+    .order("stop_order", {
+      ascending: true,
+      referencedTable: "route_stops",
+    });
+
+  if (error) throw error;
+
+  const rawRows: unknown = data;
+
+  if (!Array.isArray(rawRows)) {
+    throw new Error("Admin route query returned incomplete database results.");
+  }
+
+  return rawRows.map((row: unknown) => parseAdminRouteRecord(row));
+}
+
+function parseProposalPoint(
+  value: unknown,
+  proposalId: number,
+): AdminRouteChangeProposalPointRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error("Route-change proposal returned an invalid location.");
+  }
+
+  const point: AdminRouteChangeProposalPointRecord = {
+    proposal_id: requireSafeInteger(value.proposal_id, "Proposal point proposal_id"),
+    stop_order: requireSafeInteger(value.stop_order, "Proposal point stop_order"),
+    proposed_stop_order: requireSafeInteger(
+      value.proposed_stop_order,
+      "Proposal point proposed_stop_order",
+    ),
+    terminal_id: requireNullableSafeInteger(
+      value.terminal_id,
+      "Proposal point terminal_id",
+    ),
+    stop_id: requireNullableSafeInteger(value.stop_id, "Proposal point stop_id"),
+    is_new_point:
+      typeof value.is_new_point === "boolean"
+        ? value.is_new_point
+        : (() => {
+            throw new Error("Proposal point is_new_point must be a boolean.");
+          })(),
+    is_removed_from_route:
+      typeof value.is_removed_from_route === "boolean"
+        ? value.is_removed_from_route
+        : (() => {
+            throw new Error(
+              "Proposal point is_removed_from_route must be a boolean.",
+            );
+          })(),
+    replaces_stop_order: requireNullableSafeInteger(
+      value.replaces_stop_order,
+      "Proposal point replaces_stop_order",
+    ),
+    original_name: requireNullableString(
+      value.original_name,
+      "Proposal point original_name",
+    ),
+    original_latitude: requireNullableFiniteNumber(
+      value.original_latitude,
+      "Proposal point original_latitude",
+    ),
+    original_longitude: requireNullableFiniteNumber(
+      value.original_longitude,
+      "Proposal point original_longitude",
+    ),
+    proposed_name: requireNullableString(
+      value.proposed_name,
+      "Proposal point proposed_name",
+    ),
+    proposed_latitude: requireNullableFiniteNumber(
+      value.proposed_latitude,
+      "Proposal point proposed_latitude",
+    ),
+    proposed_longitude: requireNullableFiniteNumber(
+      value.proposed_longitude,
+      "Proposal point proposed_longitude",
+    ),
+    terminals: null,
+    stops: null,
+  };
+
+  const hasExactlyOneLocation =
+    (point.terminal_id === null) !== (point.stop_id === null);
+
+  if (
+    point.proposal_id !== proposalId ||
+    point.stop_order < 1 ||
+    point.proposed_stop_order < 0 ||
+    !hasExactlyOneLocation ||
+    (point.terminal_id !== null && point.terminal_id < 1) ||
+    (point.stop_id !== null && point.stop_id < 1) ||
+    (point.is_removed_from_route && point.proposed_stop_order !== 0) ||
+    (!point.is_removed_from_route && point.proposed_stop_order < 1) ||
+    (point.replaces_stop_order !== null && point.replaces_stop_order < 1)
+  ) {
+    throw new Error("Route-change proposal returned an invalid proposed location.");
+  }
+
+  const terminalRelation = getSingleRelatedRecord(
+    value.terminals,
+    "Proposal point terminal relation",
+  );
+  const stopRelation = getSingleRelatedRecord(
+    value.stops,
+    "Proposal point stop relation",
+  );
+
+  point.terminals = terminalRelation
+    ? parseAdminTransitPoint(terminalRelation, "Proposal terminal")
+    : null;
+  point.stops = stopRelation
+    ? parseAdminTransitPoint(stopRelation, "Proposal stop")
+    : null;
+
+  return point;
+}
+
+function parsePendingRouteChangeProposal(
+  value: unknown,
+): AdminRouteChangeProposalRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error("Route-change proposal query returned an invalid proposal.");
+  }
+
+  const proposalType = value.proposal_type;
+
+  if (!isProposalType(proposalType)) {
+    throw new Error("Route-change proposal has an invalid proposal type.");
+  }
+
+  if (value.status !== "pending") {
+    throw new Error("Route-change proposal query returned a non-pending proposal.");
+  }
+
+  if (!isPlainRecord(value.base_route_snapshot)) {
+    throw new Error("Route-change proposal has an invalid base route snapshot.");
+  }
+
+  if (!Array.isArray(value.route_change_proposal_points)) {
+    throw new Error("Route-change proposal has invalid proposed locations.");
+  }
+
+  const proposalId = requireSafeInteger(value.id, "Proposal id");
+  const points = value.route_change_proposal_points.map((point: unknown) =>
+    parseProposalPoint(point, proposalId),
+  );
+
+  const proposal: AdminRouteChangeProposalRecord = {
+    id: proposalId,
+    route_id: requireSafeInteger(value.route_id, "Proposal route_id"),
+    contributor_id: requireNullableString(
+      value.contributor_id,
+      "Proposal contributor_id",
+    ),
+    contributor_display_name: requireString(
+      value.contributor_display_name,
+      "Proposal contributor_display_name",
+    ),
+    contributor_remarks: requireNullableString(
+      value.contributor_remarks,
+      "Proposal contributor_remarks",
+    ),
+    proposal_type: proposalType,
+    proposed_name: requireNullableString(value.proposed_name, "Proposal proposed_name"),
+    base_route_snapshot: value.base_route_snapshot,
+    status: "pending",
+    moderation_note: requireNullableString(
+      value.moderation_note,
+      "Proposal moderation_note",
+    ),
+    moderated_by: requireNullableString(value.moderated_by, "Proposal moderated_by"),
+    moderator_display_name: requireNullableString(
+      value.moderator_display_name,
+      "Proposal moderator_display_name",
+    ),
+    moderated_at: requireNullableString(value.moderated_at, "Proposal moderated_at"),
+    applied_at: requireNullableString(value.applied_at, "Proposal applied_at"),
+    created_at: requireString(value.created_at, "Proposal created_at"),
+    updated_at: requireString(value.updated_at, "Proposal updated_at"),
+    route_change_proposal_points: points,
+  };
+
+  if (proposal.id < 1 || proposal.route_id < 1) {
+    throw new Error("Route-change proposal returned an invalid identifier.");
+  }
+
+  const activeOrders: number[] = [];
+  let removedPointCount = 0;
+  let newPointCount = 0;
+
+  for (const point of points) {
+    if (point.is_removed_from_route) {
+      removedPointCount += 1;
+    } else {
+      activeOrders.push(point.proposed_stop_order);
+    }
+
+    if (point.is_new_point) {
+      newPointCount += 1;
+    }
+  }
+
+  if (
+    proposal.proposal_type === "remove_points" &&
+    (removedPointCount < 1 || newPointCount !== 0)
+  ) {
+    throw new Error(
+      "A removal-only proposal must contain at least one removed original location and no newly created locations.",
+    );
+  }
+
+  // The submission RPC guarantees a contiguous active route sequence.
+  activeOrders.sort((left, right) => left - right);
+
+  if (activeOrders.length < 2) {
+    throw new Error(
+      "Route-change proposal query returned fewer than two active locations.",
+    );
+  }
+
+  for (let index = 0; index < activeOrders.length; index += 1) {
+    if (activeOrders[index] !== index + 1) {
+      throw new Error(
+        "Route-change proposal query returned a non-contiguous proposed sequence.",
+      );
+    }
+  }
+
+  proposal.route_change_proposal_points = [...points].sort((left, right) => {
+    if (left.is_removed_from_route !== right.is_removed_from_route) {
+      return left.is_removed_from_route ? 1 : -1;
+    }
+
+    if (left.is_removed_from_route && right.is_removed_from_route) {
+      return left.stop_order - right.stop_order;
+    }
+
+    return left.proposed_stop_order - right.proposed_stop_order;
+  });
+
+  return proposal;
+}
+
+async function getPendingRouteChangeProposals(
+  client: SupabaseClient,
+): Promise<AdminRouteChangeProposalRecord[]> {
+  const { data, error } = await client
+    .from("route_change_proposals")
+    .select(
+      `
+      id,
+      route_id,
+      contributor_id,
+      contributor_display_name,
+      contributor_remarks,
+      proposal_type,
+      proposed_name,
+      base_route_snapshot,
+      status,
+      moderation_note,
+      moderated_by,
+      moderator_display_name,
+      moderated_at,
+      applied_at,
+      created_at,
+      updated_at,
+      route_change_proposal_points (
+        proposal_id,
+        stop_order,
+        proposed_stop_order,
+        terminal_id,
+        stop_id,
+        is_new_point,
+        is_removed_from_route,
+        replaces_stop_order,
+        original_name,
+        original_latitude,
+        original_longitude,
+        proposed_name,
+        proposed_latitude,
+        proposed_longitude,
+        terminals (
+          id,
+          name,
+          latitude,
+          longitude,
+          transport_type_id,
+          is_active,
+          is_approved,
+          is_banned,
+          is_deleted,
+          moderation_status,
+          moderation_note,
+          transport_types ( name, color )
+        ),
+        stops (
+          id,
+          name,
+          description,
+          stop_type,
+          latitude,
+          longitude,
+          transport_type_id,
+          is_active,
+          is_approved,
+          is_banned,
+          is_deleted,
+          moderation_status,
+          moderation_note,
+          transport_types ( name, color )
+        )
+      )
+    `,
+    )
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
+
+  if (error) throw error;
+
+  const rawRows: unknown = data;
+
+  if (!Array.isArray(rawRows)) {
+    throw new Error("Route-change proposal query returned incomplete results.");
+  }
+
+  return rawRows.map((row: unknown) => parsePendingRouteChangeProposal(row));
+}
+
+export async function getAdminRouteManagementData(
+  client: SupabaseClient,
+): Promise<AdminRouteManagementData> {
+  const [
+    routes,
+    stopsResult,
+    terminalsResult,
+    typesResult,
+    routeChangeProposals,
+  ] = await Promise.all([
+    getAdminRoutes(client),
+    client
+      .from("stops")
+      .select(
+        "id, name, description, stop_type, latitude, longitude, transport_type_id, is_active, is_approved, is_banned, is_deleted, moderation_status, moderation_note, transport_types(name, color)",
+      )
+      .order("name", { ascending: true }),
+    client
+      .from("terminals")
+      .select(
+        "id, name, latitude, longitude, transport_type_id, is_active, is_approved, is_banned, is_deleted, moderation_status, moderation_note, transport_types(name, color)",
+      )
+      .order("name", { ascending: true }),
+    client
+      .from("transport_types")
+      .select("id, name, color")
+      .order("name", { ascending: true }),
+    getPendingRouteChangeProposals(client),
+  ]);
+
+  if (stopsResult.error) throw stopsResult.error;
+  if (terminalsResult.error) throw terminalsResult.error;
+  if (typesResult.error) throw typesResult.error;
+
+  const rawStops: unknown = stopsResult.data;
+  const rawTerminals: unknown = terminalsResult.data;
+  const rawTransportTypes: unknown = typesResult.data;
+
+  if (
+    !Array.isArray(rawStops) ||
+    !Array.isArray(rawTerminals) ||
+    !Array.isArray(rawTransportTypes)
+  ) {
+    throw new Error("Route Management returned incomplete database results.");
+  }
+
+  const stops = rawStops.map((row: unknown) =>
+    parseAdminTransitPoint(row, "Stop"),
+  );
+  const terminals = rawTerminals.map((row: unknown) =>
+    parseAdminTransitPoint(row, "Terminal"),
+  );
+  const transportTypes = rawTransportTypes.map((row: unknown) =>
+    parseTransportTypeRecord(row),
+  );
+
+  // Proposal-owned new locations must be moderated through their proposal,
+  // not shown as independent stop/terminal contributions.
+  const proposalOwnedStopIds = new Set<number>();
+  const proposalOwnedTerminalIds = new Set<number>();
+
+  for (const proposal of routeChangeProposals) {
+    for (const point of proposal.route_change_proposal_points) {
+      if (!point.is_new_point) continue;
+
+      if (point.stop_id !== null) proposalOwnedStopIds.add(point.stop_id);
+      if (point.terminal_id !== null) {
+        proposalOwnedTerminalIds.add(point.terminal_id);
+      }
+    }
+  }
+
+  const standaloneStops = stops.filter(
+    (stop) =>
+      !(
+        stop.moderation_status === "pending" &&
+        proposalOwnedStopIds.has(stop.id)
+      ),
+  );
+
+  const standaloneTerminals = terminals.filter(
+    (terminal) =>
+      !(
+        terminal.moderation_status === "pending" &&
+        proposalOwnedTerminalIds.has(terminal.id)
+      ),
+  );
+
+  return {
+    routes,
+    stops: standaloneStops,
+    terminals: standaloneTerminals,
+    transportTypes,
+    routeChangeProposals,
+  };
+}
+
+export async function updateAdminRoute(
+  client: SupabaseClient,
+  routeId: number,
+  input: AdminRouteUpdateInput,
+): Promise<void> {
+  const updates: Record<string, unknown> = {};
+
+  if (input.name !== undefined) updates.name = input.name;
+  if (input.transportTypeId !== undefined) {
+    updates.transport_type_id = input.transportTypeId;
+  }
+  if (input.variantId !== undefined) updates.variant_id = input.variantId;
+  if (input.isActive !== undefined) updates.is_active = input.isActive;
+
+  if (input.stops !== undefined) {
+    updates.stops = input.stops.map(({ kind, id }) => ({ kind, id }));
+  }
+
+  if (input.moderationStatus !== undefined) {
+    if (input.moderationStatus === "pending") {
+      throw new AdminInputError(
+        "A moderated route cannot be returned to pending.",
+      );
+    }
+
+    updates.moderation_status = input.moderationStatus;
+    updates.moderation_note =
+      input.moderationStatus === "rejected"
+        ? input.moderationNote ?? null
+        : null;
+  }
+
+  if (Object.keys(updates).length === 0) return;
+
+  const { error } = await client.rpc("manage_transit_record", {
+    p_entity_type: "route",
+    p_action: "update",
+    p_entity_id: routeId,
+    p_payload: updates,
+  });
+
+  if (error?.code === "P0002") {
+    throw new AdminNotFoundError("Route not found.");
+  }
+
+  if (error) throw error;
+}
+
+export async function deleteAdminRoute(
+  client: SupabaseClient,
+  routeId: number,
+): Promise<void> {
+  const { error } = await client.rpc("manage_transit_record", {
+    p_entity_type: "route",
+    p_action: "archive",
+    p_entity_id: routeId,
+    p_payload: {},
+  });
+
+  if (error?.code === "P0002") {
+    throw new AdminNotFoundError("Route not found.");
+  }
+
+  if (error) throw error;
+}
