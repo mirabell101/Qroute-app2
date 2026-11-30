@@ -650,7 +650,7 @@ export function TransitMapCanvas({
         title="Show my location"
         disabled={locationStatus === "loading"}
         onClick={() => void requestCurrentLocation()}
-        className="absolute right-4 top-4 z-[1000] flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        className="absolute bottom-10 right-4 z-[1000] flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
       >
         <LocateFixed size={20} aria-hidden="true" />
       </button>
@@ -685,7 +685,7 @@ export function TransitMapStatus({
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-5 right-5 z-[3000] max-w-sm rounded-xl bg-white px-4 py-3 text-sm shadow-lg"
+          className="absolute bottom-5 right-20 z-[3000] max-w-sm rounded-xl bg-white px-4 py-3 text-sm shadow-lg"
         >
           {locationStatus === "loading" && (
             <p className="text-gray-700">Getting your location...</p>
