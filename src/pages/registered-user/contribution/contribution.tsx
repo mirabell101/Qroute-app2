@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import {
   useCallback,
   useEffect,
@@ -19,8 +20,7 @@ import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import MapSidebar from "@/components/map-layout/MapSidebar";
 import MapHeader from "@/components/map-layout/MapHeader";
-import AccountAvatar from "@/components/account/AccountAvatar";
-import { useAccountProfile } from "@/components/account/accountProfileStore";
+import ProfileDropdown from "@/components/account/profiledropdown";
 
 import ContributionHistory from "@/components/contributions/ContributionHistory";
 import ContributionFormModal from "@/components/contributions/ContributionFormModal";
@@ -191,11 +191,9 @@ export default function Contribution({
   currentUserId,
   onLogout,
 }: ContributionProps) {
-  const { account, userId: profileUserId } = useAccountProfile();
-  const profileAccount = profileUserId === currentUserId ? account : null;
+  const navigate = useNavigate();
 
   // Page and modal state
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
   const [formError, setFormError] = useState("");
@@ -2302,12 +2300,21 @@ export default function Contribution({
 
   // Navigation and display data
   const handleNavigation = (label: string) => {
-    if (label === "Recents") {
-      window.location.href = "/home";
-    } else if (label === "Saved") {
-      window.location.href = "/saved";
-    } else if (label === "Community") {
-      window.location.href = "/community";
+    switch (label) {
+      case "Recents":
+        navigate("/recents");
+        break;
+      case "Saved":
+        navigate("/saved");
+        break;
+      case "Your Contribution":
+        navigate("/contribution");
+        break;
+      case "Community":
+        navigate("/community");
+        break;
+      default:
+        break;
     }
   };
 
@@ -2323,79 +2330,43 @@ export default function Contribution({
           <img
             src={qrouteWhiteLogo}
             alt="Qroute"
-            className="max-h-full max-w-full object-contain"
+    className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
           />
         }
         logoTitle="Home"
-        onLogoClick={() => { window.location.href = "/home"; }}
+        onLogoClick={() => navigate("/home")}
         items={navItems}
+        activeItem="Your Contribution"
         onItemClick={handleNavigation}
       />
 
-      <MapHeader>
-        <div className="flex w-[calc(100vw-330px)] min-h-[80px] items-start justify-between gap-6">
-          <div className="flex min-w-0 flex-col justify-center">
-            <h1 className="text-[26px] font-semibold tracking-[-0.4px] text-gray-900">
-              Your Contributions
-            </h1>
-            <p className="mt-1 max-w-[620px] text-[14px] text-gray-500">
-              Add terminals and stops, create routes, or propose changes to an existing approved route.
-            </p>
-          </div>
+      
+<MapHeader
+  title="Your Contributions"
+  description="Add terminals and stops, create routes, or propose changes to an existing approved route."
+>
+  <div className="relative flex shrink-0 items-center justify-end gap-3">
 
-          <div className="relative flex h-[55px] shrink-0 items-center gap-[20px]">
-            <button
-              type="button"
-              onClick={() => setNotice("Notifications are not available here yet.")}
-              title="Notifications"
-              className="group flex h-[45px] w-[45px] items-center justify-center rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)] transition-all duration-200 hover:scale-105 hover:bg-gray-100 hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]"
-            >
-              <Bell size={20} strokeWidth={2} className="transition-transform duration-200 group-hover:rotate-6" />
-            </button>
+    {/* Notification Button */}
+    <button
+      type="button"
+      onClick={() => setNotice("Notifications are not available here yet.")}
+      title="Notifications"
+      aria-label="Notifications"
+      className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#12395A] shadow-sm transition hover:bg-gray-100"
+    >
+      <Bell size={20} strokeWidth={2} />
+    </button>
 
-            <button
-              type="button"
-              onClick={() => setShowProfileMenu((previous) => !previous)}
-              title="Profile"
-              className="group flex h-[45px] w-[45px] items-center justify-center overflow-hidden rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)] transition-all duration-200 hover:scale-105 hover:bg-gray-100 hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]"
-            >
-              <AccountAvatar
-                key={currentUserId}
-                account={profileAccount}
-                className="h-full w-full"
-                iconSize={21}
-              />
-            </button>
-
-            {showProfileMenu && (
-              <div className="absolute right-0 top-[58px] z-[4000] w-[150px] rounded-xl bg-white p-2 shadow-[0_4px_15px_rgba(0,0,0,0.18)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    window.location.href = "/profile";
-                  }}
-                  className="w-full rounded-lg px-3 py-2 text-left text-[13px] font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                >
-                  Account
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    onLogout();
-                    window.location.href = "/";
-                  }}
-                  className="mt-1 w-full rounded-lg px-3 py-2 text-left text-[13px] font-medium text-gray-700 transition-colors hover:bg-gray-100"
-                >
-                  Log Out
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </MapHeader>
-
+{/* Reusable Profile Dropdown */}
+<ProfileDropdown
+  currentUserId={currentUserId}
+  onLogout={async () => {
+    onLogout();
+  }}
+/>
+</div>
+</MapHeader>
       <section className="absolute inset-0 z-0 ml-[220px] overflow-y-auto pt-[10px] sm:ml-[230px] md:ml-[170px] lg:ml-[250px]">
         <div className="mx-auto w-full max-w-[900px] px-8 pb-12 pt-[105px]">
           <button

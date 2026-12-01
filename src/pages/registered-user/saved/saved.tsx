@@ -1,21 +1,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Award,
   Bell,
   Car,
   Home as HomeIcon,
-  LogOut,
   MapPin,
   MessageSquare,
-  UserRound,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import MapSidebar from "@/components/map-layout/MapSidebar";
 import MapHeader from "@/components/map-layout/MapHeader";
-import AccountAvatar from "@/components/account/AccountAvatar";
-import { useAccountProfile } from "@/components/account/accountProfileStore";
+import ProfileDropdown from "@/components/account/profiledropdown";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
@@ -41,28 +37,12 @@ interface SavedProps {
 }
 
 interface SavedCard {
-  /**
-   * Stable UI identity.
-   *
-   * Route bookmark cards use the saved_routes bookmark ID.
-   * Individual stops and terminals use their kind and target ID.
-   */
   key: string;
-
   kind: SavedKind;
   targetId: number;
   name: string;
   details: string[];
-
-  /**
-   * Only route bookmark cards have a bookmarkId.
-   * This is the saved_routes.id, not the route ID.
-   */
   bookmarkId?: number;
-
-  /**
-   * Present only when the card represents a saved journey.
-   */
   journey?: {
     origin: SavedJourneyEndpoint;
     destination: SavedJourneyEndpoint;
@@ -111,15 +91,6 @@ function createMapRequestKey(
   return JSON.stringify([userId, attempt]);
 }
 
-/**
- * Resolve a saved journey endpoint to its currently available
- * public map point.
- *
- * A fallback label is used when a location is not currently
- * included in the public map response. This prevents the saved
- * bookmark from disappearing simply because its point cannot
- * currently be resolved from public map data.
- */
 function getJourneyEndpointName(
   endpoint: SavedJourneyEndpoint,
   mapPoints: ReturnType<typeof mergeMapTerminals>,
@@ -140,16 +111,6 @@ function getJourneyEndpointName(
   return `${endpointLabel} #${endpoint.id}`;
 }
 
-/**
- * Build a saved route card from a complete saved_routes record.
- *
- * Whole-route bookmarks and journey bookmarks are intentionally
- * represented separately, even when they refer to the same route.
- *
- * Journey cards use the passenger-defined journey name as their
- * primary title. Their endpoints and selected route are supporting
- * details rather than being used to reconstruct the title.
- */
 function createRouteCard(
   bookmark: SavedRouteBookmark,
   routeMapIndex: RouteMapIndex,
@@ -183,9 +144,7 @@ function createRouteCard(
 
   const transportName = route?.transport_types?.name;
 
-  // ----------------------------------------------------------
   // WHOLE-ROUTE BOOKMARK
-  // ----------------------------------------------------------
 
   if (bookmark.bookmarkType === "whole_route") {
     const origin = routePoints[0]?.point.name;
@@ -210,9 +169,7 @@ function createRouteCard(
     };
   }
 
-  // ----------------------------------------------------------
   // JOURNEY BOOKMARK
-  // ----------------------------------------------------------
 
   const originName = getJourneyEndpointName(
     bookmark.origin,
@@ -229,12 +186,7 @@ function createRouteCard(
     kind: "route",
     targetId: bookmark.routeId,
     bookmarkId: bookmark.id,
-
-    // Use the passenger-defined name.
     name: bookmark.journeyName,
-
-    // Keep the actual journey endpoints and selected service
-    // visible independently of the passenger-defined title.
     details: [
       `${originName} → ${destinationName}`,
       route?.name ?? `Route #${bookmark.routeId}`,
@@ -247,7 +199,6 @@ function createRouteCard(
             ]
       ),
     ],
-
     journey: {
       origin: bookmark.origin,
       destination: bookmark.destination,
@@ -265,31 +216,7 @@ export default function Saved({
 }: SavedProps) {
   const navigate = useNavigate();
 
-  const { account, userId: profileUserId } =
-    useAccountProfile();
-
-  const profileAccount =
-    profileUserId === currentUserId ? account : null;
-
-  // ----------------------------------------------------------
-  // ACCOUNT MENU STATE
-  // ----------------------------------------------------------
-
-  const [showProfileMenu, setShowProfileMenu] =
-    useState(false);
-
-  const [showSignInPrompt, setShowSignInPrompt] =
-    useState(false);
-
-  const [loggingOut, setLoggingOut] =
-    useState(false);
-
-  const [logoutError, setLogoutError] =
-    useState<string | null>(null);
-
-  // ----------------------------------------------------------
   // SAVED ITEMS CONTEXT
-  // ----------------------------------------------------------
 
   const {
     bookmarkIds,
@@ -300,9 +227,7 @@ export default function Saved({
     removeRouteBookmark,
   } = useSavedItems();
 
-  // ----------------------------------------------------------
   // PAGE STATE
-  // ----------------------------------------------------------
 
   const [activeCategory, setActiveCategory] =
     useState<SavedKind>("route");
@@ -323,9 +248,7 @@ export default function Saved({
   const [removeError, setRemoveError] =
     useState<string | null>(null);
 
-  // ==========================================================
   // LOAD PUBLIC MAP INFORMATION
-  // ==========================================================
 
   const mapRequestKey = createMapRequestKey(
     currentUserId,
@@ -391,9 +314,7 @@ export default function Saved({
       ? mapDataResult.error
       : null;
 
-  // ==========================================================
   // MAP POINTS
-  // ==========================================================
 
   const mapPoints = useMemo(
     () =>
@@ -406,9 +327,7 @@ export default function Saved({
     [mapData],
   );
 
-  // ==========================================================
   // BUILD VISIBLE SAVED ITEMS
-  // ==========================================================
 
   const visibleItems = useMemo<
     Record<SavedKind, SavedCard[]>
@@ -421,10 +340,6 @@ export default function Saved({
       };
     }
 
-    // --------------------------------------------------------
-    // ROUTE AND JOURNEY CARDS
-    // --------------------------------------------------------
-
     const routeCards = routeBookmarks.map(
       (bookmark) =>
         createRouteCard(
@@ -433,10 +348,6 @@ export default function Saved({
           mapPoints,
         ),
     );
-
-    // --------------------------------------------------------
-    // INDIVIDUAL STOP AND TERMINAL CARDS
-    // --------------------------------------------------------
 
     const pointCards = (
       kind: "stop" | "terminal",
@@ -492,9 +403,7 @@ export default function Saved({
 
   const items = visibleItems[activeCategory];
 
-  // ==========================================================
   // NAVIGATION
-  // ==========================================================
 
   const handleNavigation = (label: string) => {
     switch (label) {
@@ -519,37 +428,7 @@ export default function Saved({
     }
   };
 
-  // ==========================================================
-  // LOGOUT
-  // ==========================================================
-
-  const handleLogout = async () => {
-    if (loggingOut) {
-      return;
-    }
-
-    setLoggingOut(true);
-    setLogoutError(null);
-
-    try {
-      await onLogout();
-
-      setShowProfileMenu(false);
-      navigate("/");
-    } catch (cause: unknown) {
-      setLogoutError(
-        cause instanceof Error
-          ? cause.message
-          : "Unable to log out. Please try again.",
-      );
-
-      setLoggingOut(false);
-    }
-  };
-
-  // ==========================================================
   // REMOVE SAVED ITEM
-  // ==========================================================
 
   const handleRemove = async (item: SavedCard) => {
     setRemovingKey(item.key);
@@ -589,77 +468,51 @@ export default function Saved({
     }
   };
 
-  // ==========================================================
   // SELECT SAVED ITEM
-  // ==========================================================
 
   const selectItem = (item: SavedCard) => {
     navigate("/home", {
       state: {
         savedSelection: {
-          /**
-           * Preserve the existing selection contract.
-           *
-           * kind="route" and targetId still identify the route
-           * for existing map-selection behavior.
-           */
           kind: item.kind,
           targetId: item.targetId,
-
-          /**
-           * Additional route bookmark metadata.
-           *
-           * This distinguishes an individual journey from
-           * a whole-route bookmark.
-           */
           bookmarkId: item.bookmarkId ?? null,
-
           bookmarkType: item.journey
             ? "journey"
             : item.kind === "route"
               ? "whole_route"
               : null,
-
           journey: item.journey ?? null,
         },
       },
     });
   };
 
-  // ==========================================================
   // RENDER
-  // ==========================================================
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-[#f7f7f7]">
       <MapSidebar
         logo={
           <img
             src={qrouteWhiteLogo}
             alt="Qroute"
-            className="h-10 w-auto object-contain"
+            className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
           />
         }
         logoTitle="Home"
         onLogoClick={() => navigate("/home")}
         items={navItems}
+        activeItem="Saved"
         onItemClick={handleNavigation}
       />
 
-      <MapHeader>
-        <div className="flex h-full w-full items-center justify-between">
-          <div>
-            <h1 className="text-lg font-bold text-[#0f2a47]">
-              Saved Items
-            </h1>
-
-            <p className="text-xs text-gray-500">
-              Your bookmarked routes, journeys, stops, and terminals
-            </p>
-          </div>
-
-          {/* Header actions */}
-          <div className="flex items-center gap-4">
+      <MapHeader
+        title="Saved Items"
+        description="Your bookmarked routes, journeys, stops, and terminals."
+      >
+        <div className="flex shrink-0 items-center justify-end gap-3">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               title="Notifications"
@@ -669,132 +522,16 @@ export default function Saved({
               <Bell size={20} strokeWidth={2} />
             </button>
 
-            {/* Account menu */}
-            <div className="relative">
-              <button
-                type="button"
-                title="Account menu"
-                aria-label="Open account menu"
-                aria-expanded={showProfileMenu}
-                onClick={() => {
-                  setShowProfileMenu(
-                    (previous) => !previous,
-                  );
-
-                  setLogoutError(null);
-                }}
-                className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#e8eef3] text-[#12395A] transition hover:ring-2 hover:ring-[#12395A]/20"
-              >
-                <AccountAvatar
-                  key={currentUserId ?? "anonymous"}
-                  account={profileAccount}
-                  className="h-full w-full"
-                  iconSize={21}
-                />
-              </button>
-
-              {showProfileMenu && (
-                <div className="absolute right-0 top-[58px] z-[4000] w-[150px] rounded-xl bg-white p-2 shadow-[0_4px_15px_rgba(0,0,0,0.18)]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      navigate("/profile");
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 transition hover:bg-gray-100"
-                  >
-                    <UserRound size={16} />
-                    Account
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-
-                      if (currentUserId) {
-                        navigate("/points-badges");
-                      } else {
-                        setShowSignInPrompt(true);
-                      }
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 transition hover:bg-gray-100"
-                  >
-                    <Award size={16} />
-                    Badges
-                  </button>
-
-                  <div className="my-1 border-t border-gray-100" />
-
-                  <button
-                    type="button"
-                    disabled={loggingOut}
-                    onClick={() => void handleLogout()}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <LogOut size={16} />
-                    {loggingOut
-                      ? "Logging out..."
-                      : "Log Out"}
-                  </button>
-
-                  {logoutError && (
-                    <p
-                      role="alert"
-                      className="mt-2 px-2 text-xs text-red-600"
-                    >
-                      {logoutError}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+            <ProfileDropdown
+              currentUserId={currentUserId}
+              onLogout={onLogout}
+            />
           </div>
         </div>
       </MapHeader>
 
-      {/* Sign-in prompt */}
-      {showSignInPrompt && (
-        <div className="fixed inset-0 z-[5000] flex items-center justify-center bg-black/40 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="signin-prompt-title"
-            className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl"
-          >
-            <h2
-              id="signin-prompt-title"
-              className="text-lg font-bold text-[#0f2a47]"
-            >
-              Sign in required
-            </h2>
+      {/* MAIN CONTENT */}
 
-            <p className="mt-2 text-sm text-gray-600">
-              Please sign in to view your QPoints and badges.
-            </p>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSignInPrompt(false)}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate("/signin")}
-                className="rounded-lg bg-[#0f2a47] px-4 py-2 text-sm font-medium text-white hover:bg-[#183b60]"
-              >
-                Sign In
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main content */}
       <main className="min-h-screen pl-[270px] pr-6 pt-[115px] pb-10 sm:pr-8">
         <div className="mx-auto max-w-5xl">
           <div className="mb-6">
@@ -807,7 +544,8 @@ export default function Saved({
             </p>
           </div>
 
-          {/* Saved item categories */}
+          {/* SAVED ITEM CATEGORIES */}
+
           <div
             role="group"
             aria-label="Saved item categories"
@@ -833,7 +571,8 @@ export default function Saved({
             ))}
           </div>
 
-          {/* Loading state */}
+          {/* LOADING STATE */}
+
           {(bookmarksLoading || mapDataLoading) && (
             <p
               role="status"
@@ -843,7 +582,8 @@ export default function Saved({
             </p>
           )}
 
-          {/* Loading errors */}
+          {/* LOADING ERRORS */}
+
           {(bookmarksError || mapDataError) && (
             <div
               role="alert"
@@ -867,7 +607,8 @@ export default function Saved({
             </div>
           )}
 
-          {/* Bookmark removal error */}
+          {/* BOOKMARK REMOVAL ERROR */}
+
           {removeError && (
             <p
               role="alert"
@@ -877,7 +618,8 @@ export default function Saved({
             </p>
           )}
 
-          {/* Saved items */}
+          {/* SAVED ITEMS */}
+
           {!bookmarksLoading &&
             !mapDataLoading &&
             !bookmarksError &&

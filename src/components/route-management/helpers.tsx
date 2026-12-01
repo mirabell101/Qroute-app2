@@ -16,6 +16,12 @@ import type {
   RecordData,
 } from "./types";
 
+export interface AdminRouteManagementData {
+  routes: AdminRouteRecord[];
+  stops: AdminTransitPointRecord[];
+  terminals?: AdminTransitPointRecord[];
+}
+
 // ============================================================
 // RECORD HELPERS
 // ============================================================
@@ -197,7 +203,7 @@ export function editorMapPoints(
       editor.id === null
         ? undefined
         : data.routes.find(
-            (record) => record.id === editor.id,
+            (record: AdminRouteRecord) => record.id === editor.id,
           );
 
     return editor.stops.flatMap<RouteManagementMapPoint>(
@@ -225,7 +231,7 @@ export function editorMapPoints(
         }
 
         const routeStop = route?.route_stops.find(
-          (record) =>
+          (record: any) =>
             selectedStop.kind === "terminal"
               ? record.terminals?.id === selectedStop.id
               : record.stops?.id === selectedStop.id,
@@ -271,10 +277,10 @@ export function editorMapPoints(
   const record =
     editor.entityType === "stop"
       ? data.stops.find(
-          (point) => point.id === editor.id,
+          (point: AdminTransitPointRecord) => point.id === editor.id,
         )
-      : data.terminals.find(
-          (point) => point.id === editor.id,
+      : data.terminals?.find(
+          (point: AdminTransitPointRecord) => point.id === editor.id,
         );
 
   if (!record) {
@@ -460,4 +466,3 @@ export function createEditorState(
       row.record.stop_type ?? "road_stop",
   };
 }
-

@@ -20,15 +20,15 @@ import { RecentSearchesProvider } from "./components/recent-searches/RecentSearc
 // ============================================================
 // VISITOR PAGES
 // ============================================================
-import Landing from "./pages/visitor/Landing/Landing";
+import Landing from "./pages/visitor/landing/landing";
 import Login from "./pages/visitor/login/login";
 import SignUp from "./pages/visitor/signup/signup";
-import OTP from "./pages/visitor/OTP/OTP";
-import Forgotpassword from "./pages/visitor/Forgotpassword/Forgotpassword";
-import Resetpassword from "./pages/visitor/Resetpassword/Resetpassword";
+import OTP from "./pages/visitor/otp/OTP";
+import Forgotpassword from "./pages/visitor/forgotpassword/Forgotpassword";
+import Resetpassword from "./pages/visitor/resetpassword/Resetpassword";
 import ResetOTP from "./pages/visitor/ResetOTP/ResetOTP";
-import TermsAndConditions from "./pages/visitor/Legal/TermsAndCondition";
-import PrivacyPolicy from "./pages/visitor/Legal/PrivacyPolicy";
+import TermsAndConditions from "./pages/visitor/legal/termsandcondition";
+import PrivacyPolicy from "./pages/visitor/legal/privacypolicy";
 // ============================================================
 // PUBLIC PHOTO GALLERY
 // ============================================================
@@ -40,8 +40,8 @@ import AuthCallback from "./pages/auth/callback";
 // ============================================================
 // REGISTERED-USER PAGES
 // ============================================================
-import Home from "./pages/registered-user/Home/Home";
-import Profile from "./pages/registered-user/Profile/Profile";
+import Home from "./pages/registered-user/home/Home";
+import Profile from "./pages/registered-user/profile/Profile";
 import Contribution from "./pages/registered-user/contribution/contribution";
 import Community from "./pages/registered-user/community/community";
 import PointsBadges from "./pages/registered-user/points-badges/points-badges";

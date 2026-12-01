@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -20,13 +20,11 @@ import {
   useTransitMap,
 } from "@/components/transit-map";
 
-import AccountAvatar from "@/components/account/AccountAvatar";
-import { useAccountProfile } from "@/components/account/accountProfileStore";
+import ProfileDropdown from "@/components/account/profiledropdown";
 import { parseSavedMapSelection } from "@/lib/routeMap";
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
 import MapSidebar from "@/components/map-layout/MapSidebar";
-import MapHeader from "@/components/map-layout/MapHeader";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
 
 const navItems = [
@@ -47,26 +45,18 @@ export default function Home({
 }: HomeProps) {
   const map = useTransitMap(currentUserId);
 
-  const { account, userId: profileUserId } = useAccountProfile();
-  const profileAccount =
-    profileUserId === currentUserId ? account : null;
-
   const location = useLocation();
   const navigate = useNavigate();
 
   const handledSavedSelection = useRef<string | null>(null);
 
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [showSignInPrompt, setShowSignInPrompt] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-
   const savedSelection = parseSavedMapSelection(location.state);
 
-const savedSelectionKey = savedSelection
-  ? savedSelection.bookmarkId !== null
-    ? `bookmark:${savedSelection.bookmarkId}`
-    : `${savedSelection.kind}:${savedSelection.targetId}`
-  : null;
+  const savedSelectionKey = savedSelection
+    ? savedSelection.bookmarkId !== null
+      ? `bookmark:${savedSelection.bookmarkId}`
+      : `${savedSelection.kind}:${savedSelection.targetId}`
+    : null;
 
   useEffect(() => {
     if (
@@ -81,7 +71,7 @@ const savedSelectionKey = savedSelection
 
     handledSavedSelection.current = savedSelectionKey;
 
-map.handleSavedItemSelect(savedSelection);
+    map.handleSavedItemSelect(savedSelection);
 
     navigate("/home", { replace: true, state: null });
   }, [
@@ -94,44 +84,37 @@ map.handleSavedItemSelect(savedSelection);
   useEffect(() => {
     const pinnedLocation = parseCommunityMapLocation(location.state);
     if (!pinnedLocation) return;
+
     map.handleCommunityMapLocation(
       pinnedLocation.latitude,
       pinnedLocation.longitude,
       pinnedLocation.label,
     );
+
     navigate("/home", { replace: true, state: null });
   }, [location.state, map, navigate]);
 
   const handleNavigation = (name: string) => {
-    if (name === "Recents") {
-      navigate("/recents");
-      return;
+    switch (name) {
+      case "Recents":
+        navigate("/recents");
+        break;
+      case "Saved":
+        navigate("/saved");
+        break;
+      case "Your Contribution":
+        navigate("/contribution");
+        break;
+      case "Community":
+        navigate("/community");
+        break;
+      default:
+        break;
     }
-
-    if (name === "Saved") {
-      navigate("/saved");
-      return;
-    }
-
-    void name;
-    void currentUserId;
   };
 
   const handleGoHome = () => {
-    window.location.href = "/home";
-  };
-
-  const handleLogout = async () => {
-    if (loggingOut) return;
-
-    setLoggingOut(true);
-
-    try {
-      await onLogout();
-      window.location.href = "/";
-    } catch {
-      setLoggingOut(false);
-    }
+    navigate("/home");
   };
 
   return (
@@ -156,28 +139,17 @@ map.handleSavedItemSelect(savedSelection);
           <img
             src={qrouteWhiteLogo}
             alt="Qroute"
-            className="max-h-full max-w-full object-contain"
+            className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
           />
         }
         items={navItems}
         onLogoClick={handleGoHome}
-        onItemClick={(label) => {
-          if (label === "Your Contribution") {
-            window.location.href = "/contribution";
-            return;
-          }
-
-          if (label === "Community") {
-            window.location.href = "/community";
-            return;
-          }
-
-          handleNavigation(label);
-        }}
+        onItemClick={handleNavigation}
       />
 
-      {/* SHARED HEADER */}
-      <MapHeader>
+      {/* INDEPENDENT HOME HEADER */}
+      <header className="fixed top-0 left-[250px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-4 border-b px-6 py-4 shadow-sm">
+
         {/* SEARCH */}
         <TransitMapSearch map={map} />
 
@@ -191,7 +163,7 @@ map.handleSavedItemSelect(savedSelection);
         />
 
         {/* NOTIFICATION + PROFILE */}
-        <div className="relative ml-[300px] flex h-[55px] items-center gap-[20px]">
+        <div className="relative ml-0 flex h-[55px] shrink-0 items-center gap-3">
           <button
             type="button"
             onClick={() => handleNavigation("Notifications")}
@@ -207,89 +179,12 @@ map.handleSavedItemSelect(savedSelection);
             <Bell size={20} strokeWidth={2} />
           </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              setShowProfileMenu((previous) => !previous)
-            }
-            title="Profile"
-            className="
-              group flex h-[45px] w-[45px] items-center justify-center
-              rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              transition-all duration-200
-              hover:scale-105 hover:bg-gray-100
-              hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
-            "
-          >
-            <AccountAvatar
-              key={currentUserId}
-              account={profileAccount}
-              className="h-full w-full"
-              iconSize={21}
-            />
-          </button>
-
-          {showProfileMenu && (
-            <div
-              className="
-                absolute right-0 top-[58px] z-[4000]
-                w-[150px] rounded-xl bg-white p-2
-                shadow-[0_4px_15px_rgba(0,0,0,0.18)]
-              "
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfileMenu(false);
-                  window.location.href = "/profile";
-                }}
-                className="
-                  w-full rounded-lg px-3 py-2 text-left
-                  text-[13px] font-medium text-gray-700
-                  transition-colors hover:bg-gray-100
-                "
-              >
-                Account
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfileMenu(false);
-
-                  if (currentUserId) {
-                    window.location.href = "/points-badges";
-                  } else {
-                    setShowSignInPrompt(true);
-                  }
-                }}
-                className="
-                  mt-1 flex w-full items-center gap-2
-                  rounded-lg px-3 py-2 text-left
-                  text-[13px] font-medium text-gray-700
-                  transition-colors hover:bg-gray-100
-                "
-              >
-                Badges
-              </button>
-
-              <button
-                type="button"
-                disabled={loggingOut}
-                onClick={() => void handleLogout()}
-                className="
-                  mt-1 w-full rounded-lg px-3 py-2 text-left
-                  text-[13px] font-medium text-gray-700
-                  transition-colors hover:bg-gray-100
-                  disabled:cursor-not-allowed disabled:opacity-50
-                "
-              >
-                {loggingOut ? "Logging out..." : "Log Out"}
-              </button>
-            </div>
-          )}
+          <ProfileDropdown
+            currentUserId={currentUserId}
+            onLogout={onLogout}
+          />
         </div>
-      </MapHeader>
+      </header>
 
       {/* PLACE DETAILS + ACTIVE ROUTE + FARES */}
       <TransitMapPanel
@@ -320,52 +215,6 @@ map.handleSavedItemSelect(savedSelection);
           ) : null
         }
       />
-
-      {/* SIGN-IN PROMPT */}
-      {showSignInPrompt && (
-        <div className="
-          fixed inset-0 z-[5000] flex items-center
-          justify-center bg-black/40 p-4
-        ">
-          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-gray-900">
-              Sign in required
-            </h2>
-
-            <p className="mt-2 text-sm text-gray-600">
-              Please sign in to view your QPoints and badges.
-            </p>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSignInPrompt(false)}
-                className="
-                  rounded-lg px-4 py-2 text-sm font-medium
-                  text-gray-600 hover:bg-gray-100
-                "
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSignInPrompt(false);
-                  window.location.href = "/login";
-                }}
-                className="
-                  rounded-lg bg-[#0f2a47] px-4 py-2
-                  text-sm font-medium text-white
-                  hover:bg-[#183b60]
-                "
-              >
-                Sign In
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

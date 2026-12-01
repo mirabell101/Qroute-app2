@@ -1,21 +1,27 @@
 
 import type { ReactNode } from "react";
+import PageHeader from "@/components/map-layout/PageHeader";
 
 interface MapHeaderProps {
   children: ReactNode;
+  title?: string;
+  description?: string;
 }
 
-export default function MapHeader({ children }: MapHeaderProps) {
+export default function MapHeader({
+  children,
+  title,
+  description,
+}: MapHeaderProps) {
   return (
-    <header
-      className="
-        absolute left-[270px] top-[45px] z-[3000]
-        flex items-center
-        sm:left-[280px] md:left-[290px] lg:left-[300px]
-      "
-      style={{ height: "45px" }}
+    <PageHeader
+      title={title ?? "Explore Routes"}
+      description={
+        description ?? "Find routes, stops, and terminals around you."
+      }
+      className="left-[250px] right-0 w-auto"
     >
       {children}
-    </header>
+    </PageHeader>
   );
 }

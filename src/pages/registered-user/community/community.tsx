@@ -18,8 +18,11 @@ import {
 import { useNavigate } from "react-router-dom";
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import { CommunityPostMap } from "@/components/map/CommunityPostMap";
+import MapSidebar from "@/components/map-layout/MapSidebar";
+import PageHeader from "@/components/map-layout/PageHeader";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
+import ProfileDropdown from "@/components/account/profiledropdown";
 import {
   createCommunityComment,
   createCommunityPost,
@@ -76,7 +79,7 @@ type PendingPhoto = { file: File; name: string; dataUrl: string };
 const MAX_PHOTOS = 5;
 
 const navItems = [
-  { label: "Recents", icon: HomeIcon, path: "/home" },
+  { label: "Recents", icon: HomeIcon, path: "/recents" },
   { label: "Saved", icon: MapPin, path: "/saved" },
   { label: "Your Contribution", icon: Car, path: "/contribution" },
   { label: "Community", icon: MessageSquare, path: "/community" },
@@ -197,7 +200,6 @@ export default function Community({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loginPrompt, setLoginPrompt] = useState("");
-  const [profileMenu, setProfileMenu] = useState(false);
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reportTarget, setReportTarget] = useState<CommunityReportTarget | null>(null);
@@ -1014,53 +1016,53 @@ export default function Community({
 
   return (
     <main className="relative min-h-screen bg-[#f7f7f7] text-gray-900">
-      <aside className="fixed inset-y-0 left-0 z-[2000] flex w-[64px] flex-col border-r border-white/10 bg-[#0f2a47] text-white sm:w-[72px] lg:w-[250px]">
-        <button type="button" onClick={() => navigate("/")} title="Home" className="mx-auto mt-7 flex h-[75px] w-full items-center justify-center px-2 hover:bg-white/10 lg:px-5">
-          <img src={qrouteWhiteLogo} alt="QRoute" className="max-h-full max-w-full object-contain" />
-        </button>
-        <nav className="mt-8 flex flex-col gap-1.5 px-2 lg:px-3">
-          {navItems.map(({ label, icon: Icon, path }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => navigate(path)}
-              title={label}
-              className={`group flex h-[46px] w-full items-center justify-center rounded-xl px-2 text-left lg:justify-start lg:px-3 ${label === "Community" ? "bg-[#d9dee3] font-semibold text-[#0f2a47]" : "font-medium text-white hover:bg-white/15"}`}
-            >
-              <Icon size={19} className="lg:mr-3" /><span className="hidden lg:inline">{label}</span>
-            </button>
-          ))}
-        </nav>
-      </aside>
+      <MapSidebar
+  logo={
+    <img
+      src={qrouteWhiteLogo}
+      alt="QRoute"
+    className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
+    />
+  }
+        logoTitle="Home"
+        onLogoClick={() => navigate("/")}
+        items={navItems}
+        activeItem="Community"
+        compactOnMobile
+        onItemClick={(label) => {
+  const item = navItems.find(
+    (navigationItem) => navigationItem.label === label
+  );
+
+  if (!item) return;
+
+  if (
+    !currentUserId &&
+    (label === "Saved" || label === "Your Contribution")
+  ) {
+    promptLogin();
+    return;
+  }
+
+  navigate(item.path);
+}}
+      />
 
       <div className="ml-[64px] min-h-screen sm:ml-[72px] lg:ml-[250px]">
-        <header className="fixed left-[64px] right-0 top-0 z-[1500] flex h-[86px] items-center justify-between border-b border-gray-200 bg-white px-3 shadow-sm sm:left-[72px] sm:px-5 lg:left-[250px]">
-          <div>
-            <h1 className="text-xl font-bold text-[#12395A]">QRoute Community</h1>
-            <p className="text-xs text-gray-500">Share commute questions and local experiences.</p>
-          </div>
+        <PageHeader title="QRoute Community" description="Share commute questions and local experiences." className="fixed left-[64px] right-0 top-0 z-[1500] min-h-[104px] min-w-0 sm:left-[72px] lg:left-[250px]">
           <div className="relative flex items-center gap-3">
-            <Bell size={19} className="text-gray-500" />
-            <button type="button" onClick={() => setProfileMenu((open) => !open)} aria-label="Profile menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e8eef3] text-[#12395A]">
-              <AccountAvatar
-                key={currentUserId ?? "anonymous"}
-                account={profileAccount}
-                className="h-full w-full"
-                iconSize={23}
-              />
-            </button>
-            {profileMenu && (
-              <div className="absolute right-0 top-12 z-[3000] w-36 rounded-xl bg-white p-2 shadow-lg">
-                {currentUserId ? <>
-                  <button type="button" onClick={() => navigate("/profile")} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100">Account</button>
-                  <button type="button" onClick={() => { void onLogout(); navigate("/"); }} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100">Log out</button>
-                </> : <button type="button" onClick={() => navigate("/login")} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100">Sign in</button>}
-              </div>
-            )}
-          </div>
-        </header>
+  <Bell size={19} className="text-gray-500" />
 
-        <div className="mx-auto max-w-[1050px] px-5 pb-10 pt-[106px]">
+  <ProfileDropdown
+    currentUserId={currentUserId}
+    onLogout={async () => {
+      onLogout();
+    }}
+  />
+</div>
+        </PageHeader>
+
+        <div className="mx-auto max-w-[1050px] px-5 pb-10 pt-[124px]">
           <section className="min-w-0">
             <button
               type="button"
@@ -1313,11 +1315,51 @@ export default function Community({
         </div>
       )}
 
+      
       {loginPrompt && (
-        <div className="fixed inset-0 z-[6000] flex items-center justify-center bg-black/45 p-4" onClick={() => setLoginPrompt("")}>
-          <section role="dialog" aria-modal="true" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl" onClick={(event) => event.stopPropagation()}><h2 className="text-lg font-semibold text-[#12395A]">Sign in to participate</h2><p className="mt-2 text-sm text-gray-600">{loginPrompt}</p><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setLoginPrompt("")} className="rounded-lg border border-gray-200 px-4 py-2 text-sm">Close</button><button type="button" onClick={() => navigate("/login")} className="rounded-lg bg-[#12395A] px-4 py-2 text-sm font-semibold text-white">Sign in</button></div></section>
+        <div
+          className="fixed inset-0 z-[6000] flex items-center justify-center bg-black/30"
+          onClick={() => setLoginPrompt("")}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-[320px] rounded-xl bg-white p-6 text-center shadow-[0_4px_20px_rgba(0,0,0,0.2)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="text-[18px] font-semibold text-gray-900">
+              Sign in to access this
+            </h2>
+
+            <p className="mt-2 text-[12px] leading-relaxed text-gray-600">
+              Please log in or sign in to your QRoute account to access this
+              feature.
+            </p>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setLoginPrompt("")}
+                className="h-9 flex-1 rounded-[6px] border border-gray-300 bg-white text-[11px] font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginPrompt("");
+                  navigate("/login");
+                }}
+                className="h-9 flex-1 rounded-[6px] bg-[#6355F5] text-[11px] font-medium text-white hover:bg-[#5547E8]"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
         </div>
       )}
+
     </main>
   );
 }

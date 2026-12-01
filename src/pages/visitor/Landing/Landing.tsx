@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -26,7 +25,6 @@ import { parseSavedMapSelection } from "@/lib/routeMap";
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
 import MapSidebar from "@/components/map-layout/MapSidebar";
-import MapHeader from "@/components/map-layout/MapHeader";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
 
 // ==================================================
@@ -163,10 +161,10 @@ map.handleSavedItemSelect(savedSelection);
       <MapSidebar
         logo={
           <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-            className="max-h-full max-w-full object-contain"
-          />
+  src={qrouteWhiteLogo}
+  alt="Qroute"
+  className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
+/>
         }
         items={navItems}
         logoTitle="Refresh"
@@ -180,9 +178,9 @@ map.handleSavedItemSelect(savedSelection);
                 window.location.href = "/login";
               }}
               className="
-                flex h-[40px] w-[160px] mx-auto
-                items-center justify-center rounded-xl
-                bg-[#d9dee3] font-semibold text-[#0f2a47]
+                flex h-[40px] w-full mx-auto
+                items-center justify-center rounded-xl px-1
+                bg-[#d9dee3] text-xs font-semibold text-[#0f2a47] lg:w-[160px] lg:text-sm
                 transition-all duration-200
                 hover:-translate-y-0.5 hover:bg-white
               "
@@ -193,108 +191,105 @@ map.handleSavedItemSelect(savedSelection);
         }
       />
 
-      {/* SHARED HEADER */}
-      <MapHeader>
-        {/* SEARCH */}
-        <TransitMapSearch map={map} />
+      {/* INDEPENDENT HOME HEADER */}
+<header className="fixed top-0 left-[250px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-4 px-6 py-4 shadow-sm">
+  <TransitMapSearch map={map} />
 
-        {/* VEHICLE FILTERS */}
-        <VehicleFilterBar
-          transportTypes={map.transportTypes}
-          activeVehicleTypeId={map.activeTransportTypeId}
-          onSelect={map.handleVehicleFilterSelect}
-          onClear={map.clearVehicleFilter}
-          disabled={map.transportTypesLoading}
-        />
+  <VehicleFilterBar
+    transportTypes={map.transportTypes}
+    activeVehicleTypeId={map.activeTransportTypeId}
+    onSelect={map.handleVehicleFilterSelect}
+    onClear={map.clearVehicleFilter}
+    disabled={map.transportTypesLoading}
+  />
 
-        {/* NOTIFICATION + PROFILE */}
-        <div className="relative ml-[300px] flex h-[55px] items-center gap-[20px]">
-          {/* NOTIFICATION */}
-          <button
-            type="button"
-            onClick={() => handleClick("Notifications")}
-            title="Notifications"
-            className="
-              group flex h-[45px] w-[45px] items-center justify-center
-              rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              transition-all duration-200
-              hover:scale-105 hover:bg-gray-100
-              hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
-            "
-          >
-            <Bell
-              size={20}
-              strokeWidth={2}
-              className="transition-transform duration-200 group-hover:rotate-6"
-            />
-          </button>
+  <div className="relative ml-0 flex h-[55px] shrink-0 items-center gap-3">
+  {/* NOTIFICATION */}
+  <button
+    type="button"
+    onClick={() => handleClick("Notifications")}
+    title="Notifications"
+    className="
+      group flex h-[45px] w-[45px] items-center justify-center
+      rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
+      transition-all duration-200
+      hover:scale-105 hover:bg-gray-100
+      hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
+    "
+  >
+    <Bell
+      size={20}
+      strokeWidth={2}
+      className="transition-transform duration-200 group-hover:rotate-6"
+    />
+  </button>
 
-          {/* PROFILE */}
-          <button
-            type="button"
-            onClick={() => {
-              setShowProfileMenu((previous) => !previous);
-            }}
-            title="Profile"
-            className="
-              group flex h-[45px] w-[45px] items-center justify-center
-              rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              transition-all duration-200
-              hover:scale-105 hover:bg-gray-100
-              hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
-            "
-          >
-            <AccountAvatar
-              key={currentUserId ?? "anonymous"}
-              account={profileAccount}
-              className="h-full w-full transition-transform duration-200 group-hover:scale-105"
-              iconSize={21}
-            />
-          </button>
+  {/* PROFILE */}
+  <button
+    type="button"
+    onClick={() => setShowProfileMenu((previous) => !previous)}
+    title="Profile"
+    aria-label="Open profile menu"
+    aria-expanded={showProfileMenu}
+    className="
+      group flex h-[45px] w-[45px] items-center justify-center
+      rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
+      transition-all duration-200
+      hover:scale-105 hover:bg-gray-100
+      hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
+    "
+  >
+    <AccountAvatar
+      key={currentUserId ?? "anonymous"}
+      account={profileAccount}
+      className="h-full w-full transition-transform duration-200 group-hover:scale-105"
+      iconSize={21}
+    />
+  </button>
 
-          {showProfileMenu && (
-            <div
-              className="
-                absolute right-0 top-[58px] z-[4000]
-                w-[150px] rounded-xl bg-white p-2
-                shadow-[0_4px_15px_rgba(0,0,0,0.18)]
-              "
-            >
-              {!currentUserId ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    window.location.href = "/login";
-                  }}
-                  className="
-                    w-full rounded-lg px-3 py-2 text-left
-                    text-[13px] font-medium text-gray-700
-                    transition-colors hover:bg-gray-100
-                  "
-                >
-                  Sign In
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    onLogout();
-                  }}
-                  className="
-                    w-full rounded-lg px-3 py-2 text-left
-                    text-[13px] font-medium text-gray-700
-                    transition-colors hover:bg-gray-100
-                  "
-                >
-                  Log Out
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </MapHeader>
+  {showProfileMenu && (
+    <div
+      className="
+        absolute right-0 top-[58px] z-[4000]
+        w-[150px] rounded-xl bg-white p-2
+        shadow-[0_4px_15px_rgba(0,0,0,0.18)]
+      "
+    >
+      {!currentUserId ? (
+        <button
+          type="button"
+          onClick={() => {
+            setShowProfileMenu(false);
+            window.location.href = "/login";
+          }}
+          className="
+            w-full rounded-lg px-3 py-2 text-left
+            text-[13px] font-medium text-gray-700
+            transition-colors hover:bg-gray-100
+          "
+        >
+          Sign In
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setShowProfileMenu(false);
+            onLogout();
+          }}
+          className="
+            w-full rounded-lg px-3 py-2 text-left
+            text-[13px] font-medium text-red-600
+            transition-colors hover:bg-red-50
+          "
+        >
+          Log Out
+        </button>
+      )}
+    </div>
+  )}
+</div>
+      </header>
 
       {/* PLACE DETAILS + ACTIVE ROUTE + FARES */}
       <TransitMapPanel
