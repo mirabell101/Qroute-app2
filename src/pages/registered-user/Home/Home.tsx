@@ -126,10 +126,10 @@ export default function Home({
       <TransitMapStatus
         map={map}
         terminalStatusClassName="
-          absolute bottom-5 left-[230px] z-[3000]
+          absolute bottom-5 left-[76px] z-[3000]
           max-w-sm rounded-xl bg-white px-4 py-3
           text-sm shadow-lg
-          sm:left-[240px] md:left-[250px]
+          sm:left-[84px] lg:left-[250px]
         "
       />
 
@@ -148,7 +148,7 @@ export default function Home({
       />
 
       {/* INDEPENDENT HOME HEADER */}
-      <header className="fixed top-0 left-[250px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-4 border-b px-6 py-4 shadow-sm">
+      <header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-2 border-b px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px]">
 
         {/* SEARCH */}
         <TransitMapSearch map={map} />
@@ -190,12 +190,12 @@ export default function Home({
       <TransitMapPanel
         map={map}
         className="
-          absolute left-[230px] top-[110px] z-[1500]
+          absolute left-[76px] top-[110px] z-[1500]
           max-h-[calc(100vh-130px)]
-          w-[min(360px,calc(100vw-245px))]
+          w-[min(360px,calc(100vw-90px))] lg:w-[min(360px,calc(100vw-245px))]
           overflow-y-auto rounded-xl bg-white p-4
           shadow-lg
-          sm:left-[240px] md:left-[250px] lg:left-[300px]
+          sm:left-[84px] lg:left-[300px]
         "
         renderRouteActions={(route) =>
           currentUserId && route.created_by === currentUserId ? (

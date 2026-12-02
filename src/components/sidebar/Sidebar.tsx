@@ -22,7 +22,7 @@ export default function Sidebar({
   logoTitle,
   activeItem,
   footer,
-  compactOnMobile = false,
+  compactOnMobile = true,
 }: SidebarProps) {
   return (
     <aside

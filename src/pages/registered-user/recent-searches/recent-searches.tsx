@@ -171,7 +171,7 @@ export default function RecentSearches({
       </MapHeader>
 
       {/* MAIN CONTENT */}
-      <main className="min-h-screen pl-[270px] pr-6 pt-[115px] pb-10 sm:pr-8">
+      <main className="min-h-screen pl-[84px] pr-4 pt-[115px] pb-10 sm:pl-[92px] sm:pr-8 lg:pl-[270px]">
         <div className="mx-auto max-w-5xl">
           <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>

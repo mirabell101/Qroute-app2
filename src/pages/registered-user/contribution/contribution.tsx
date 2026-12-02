@@ -2367,7 +2367,7 @@ export default function Contribution({
 />
 </div>
 </MapHeader>
-      <section className="absolute inset-0 z-0 ml-[220px] overflow-y-auto pt-[10px] sm:ml-[230px] md:ml-[170px] lg:ml-[250px]">
+      <section className="absolute inset-0 z-0 ml-[64px] overflow-y-auto pt-[10px] sm:ml-[72px] lg:ml-[250px]">
         <div className="mx-auto w-full max-w-[900px] px-8 pb-12 pt-[105px]">
           <button
             type="button"

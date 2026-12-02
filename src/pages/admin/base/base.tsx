@@ -101,10 +101,10 @@ export default function Base({
       <TransitMapStatus
         map={map}
         terminalStatusClassName="
-          absolute bottom-5 left-[230px] z-[3000]
+          absolute bottom-5 left-[76px] z-[3000]
           max-w-sm rounded-xl bg-white px-4 py-3
           text-sm shadow-lg
-          sm:left-[240px] md:left-[250px]
+          sm:left-[84px] lg:left-[250px]
         "
       />
 
@@ -252,12 +252,12 @@ export default function Base({
       <TransitMapPanel
         map={map}
         className="
-          absolute left-[230px] top-[110px] z-[1500]
+          absolute left-[76px] top-[110px] z-[1500]
           max-h-[calc(100vh-130px)]
-          w-[min(360px,calc(100vw-245px))]
+          w-[min(360px,calc(100vw-90px))] lg:w-[min(360px,calc(100vw-245px))]
           overflow-y-auto rounded-xl bg-white p-4
           shadow-lg
-          sm:left-[240px] md:left-[250px] lg:left-[300px]
+          sm:left-[84px] lg:left-[300px]
         "
       />
     </main>
