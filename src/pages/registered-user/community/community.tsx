@@ -1046,6 +1046,25 @@ export default function Community({
 
   navigate(item.path);
 }}
+        footer={
+          !currentUserId ? (
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = "/login";
+              }}
+              className="
+                flex h-[40px] w-full mx-auto
+                items-center justify-center rounded-xl px-1
+                bg-[#d9dee3] text-xs font-semibold text-[#0f2a47] lg:w-[160px] lg:text-sm
+                transition-all duration-200
+                hover:-translate-y-0.5 hover:bg-white
+              "
+            >
+              Sign In
+            </button>
+          ) : undefined
+        }
       />
 
       <div className="ml-[64px] min-h-screen sm:ml-[72px] lg:ml-[250px]">
