@@ -93,7 +93,7 @@ export default function Base({
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-white">
+    <main className="relative h-screen w-full overflow-hidden bg-white">
       {/* MAP */}
       <TransitMapCanvas map={map} />
 
@@ -104,7 +104,7 @@ export default function Base({
           absolute bottom-5 left-[76px] z-[3000]
           max-w-sm rounded-xl bg-white px-4 py-3
           text-sm shadow-lg
-          sm:left-[84px] lg:left-[250px]
+          sm:left-[84px] lg:left-[274px]
         "
       />
 
@@ -149,7 +149,10 @@ export default function Base({
       {/* SHARED HEADER */}
       <MapHeader>
         {/* SEARCH */}
-        <TransitMapSearch map={map} />
+        <TransitMapSearch
+          map={map}
+          className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
+        />
 
         {/* VEHICLE FILTERS: DISABLED FOR ADMIN */}
         <VehicleFilterBar
@@ -254,10 +257,10 @@ export default function Base({
         className="
           absolute left-[76px] top-[110px] z-[1500]
           max-h-[calc(100vh-130px)]
-          w-[min(360px,calc(100vw-90px))] lg:w-[min(360px,calc(100vw-245px))]
+          w-[min(360px,calc(100vw-90px))] lg:w-[min(400px,calc(100vw-300px))]
           overflow-y-auto rounded-xl bg-white p-4
           shadow-lg
-          sm:left-[84px] lg:left-[300px]
+          sm:left-[84px] lg:left-[274px]
         "
       />
     </main>

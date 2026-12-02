@@ -142,7 +142,7 @@ map.handleSavedItemSelect(savedSelection);
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-white">
+    <main className="relative h-screen w-full overflow-hidden bg-white">
       {/* MAP */}
       <TransitMapCanvas map={map} />
 
@@ -153,7 +153,7 @@ map.handleSavedItemSelect(savedSelection);
           absolute bottom-5 left-[76px] z-[3000]
           max-w-sm rounded-xl bg-white px-4 py-3
           text-sm shadow-lg
-          sm:left-[84px] lg:left-[250px]
+          sm:left-[84px] lg:left-[274px]
         "
       />
 
@@ -193,8 +193,11 @@ map.handleSavedItemSelect(savedSelection);
       />
 
       {/* INDEPENDENT HOME HEADER */}
-<header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-2 px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px]">
-  <TransitMapSearch map={map} />
+<header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center gap-2 px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
+  <TransitMapSearch
+          map={map}
+          className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
+        />
 
   <VehicleFilterBar
     transportTypes={map.transportTypes}
@@ -204,7 +207,7 @@ map.handleSavedItemSelect(savedSelection);
     disabled={map.transportTypesLoading}
   />
 
-  <div className="relative ml-0 flex h-[55px] shrink-0 items-center gap-3">
+  <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-3">
   {/* NOTIFICATION */}
   <button
     type="button"
@@ -296,9 +299,9 @@ map.handleSavedItemSelect(savedSelection);
       <TransitMapPanel
         map={map}
         className="
-          absolute left-[76px] top-[110px] z-[1500] sm:left-[84px] lg:left-[230px]
+          absolute left-[76px] top-[110px] z-[1500] sm:left-[84px] lg:left-[274px]
           max-h-[calc(100vh-130px)]
-          w-[min(360px,calc(100vw-90px))] lg:w-[min(360px,calc(100vw-245px))]
+          w-[min(360px,calc(100vw-90px))] lg:w-[min(400px,calc(100vw-300px))]
           overflow-y-auto rounded-xl bg-white p-4
           shadow-lg
         "

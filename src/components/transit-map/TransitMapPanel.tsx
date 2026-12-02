@@ -1082,7 +1082,7 @@ export function TransitMapPanel({
                     rules.
                   </p>
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3">
                     {fareCards.map((card) => {
                       const Icon =
                         card.category === "regular"
@@ -1097,9 +1097,9 @@ export function TransitMapPanel({
                         <article
                           key={card.category}
                           aria-label={`${card.label} fare`}
-                          className="min-w-0 rounded-lg border border-gray-200 bg-white p-2"
+                          className="min-w-0 rounded-lg border border-gray-200 bg-white p-3"
                         >
-                          <h4 className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-800">
+                          <h4 className="flex items-center gap-2 text-xs font-semibold text-gray-800">
                             <Icon
                               aria-hidden="true"
                               className="h-4 w-4 shrink-0 text-blue-700"
@@ -1128,7 +1128,7 @@ export function TransitMapPanel({
                                     option.amounts.map((amount) => (
                                       <p
                                         key={amount.label || "fare"}
-                                        className="text-[11px] font-semibold text-gray-900"
+                                        className="text-[13px] font-semibold text-gray-900"
                                       >
                                         {amount.label && (
                                           <span className="font-normal text-gray-500">
