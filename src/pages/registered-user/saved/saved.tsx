@@ -2,18 +2,13 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Bell,
-  Car,
-  Home as HomeIcon,
-  MapPin,
-  MessageSquare,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
 import MapHeader from "@/components/map-layout/MapHeader";
 import ProfileDropdown from "@/components/account/profiledropdown";
+import { AppSidebar } from "@/components/sidebar";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import { useSavedItems } from "@/components/saved/savedItemsStore";
 import { mergeMapTerminals } from "@/lib/routeMap";
@@ -32,6 +27,7 @@ import type { Terminal } from "@/lib/terminals";
 // ============================================================
 
 interface SavedProps {
+  isAdmin?: boolean;
   currentUserId: string | null;
   onLogout: () => Promise<void>;
 }
@@ -71,13 +67,6 @@ const categories: {
   { kind: "route", label: "Saved Routes & Journeys" },
   { kind: "stop", label: "Saved Stops" },
   { kind: "terminal", label: "Saved Terminals" },
-];
-
-const navItems = [
-  { label: "Recents", icon: HomeIcon },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
 ];
 
 // ============================================================
@@ -212,6 +201,7 @@ function createRouteCard(
 
 export default function Saved({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: SavedProps) {
   const navigate = useNavigate();
@@ -403,31 +393,6 @@ export default function Saved({
 
   const items = visibleItems[activeCategory];
 
-  // NAVIGATION
-
-  const handleNavigation = (label: string) => {
-    switch (label) {
-      case "Recents":
-        navigate("/recents");
-        break;
-
-      case "Saved":
-        navigate("/saved");
-        break;
-
-      case "Your Contribution":
-        navigate("/contribution");
-        break;
-
-      case "Community":
-        navigate("/community");
-        break;
-
-      default:
-        break;
-    }
-  };
-
   // REMOVE SAVED ITEM
 
   const handleRemove = async (item: SavedCard) => {
@@ -492,19 +457,10 @@ export default function Saved({
 
   return (
     <div className="min-h-screen bg-[#f7f7f7]">
-      <MapSidebar
-        logo={
-          <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-            className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-          />
-        }
-        logoTitle="Home"
-        onLogoClick={() => navigate("/home")}
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
         activeItem="Saved"
-        onItemClick={handleNavigation}
       />
 
       <MapHeader

@@ -4,13 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   Bell,
-  Car,
-  Home as HomeIcon,
-  MapPin,
-  MessageSquare,
 } from "lucide-react";
-
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import {
   TransitMapCanvas,
@@ -24,23 +18,18 @@ import ProfileDropdown from "@/components/account/profiledropdown";
 import { parseSavedMapSelection } from "@/lib/routeMap";
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
+import { AppSidebar } from "@/components/sidebar";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
-
-const navItems = [
-  { label: "Recents", icon: HomeIcon },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-];
 
 interface HomeProps {
   currentUserId: string | null;
+  isAdmin?: boolean;
   onLogout: () => Promise<void>;
 }
 
 export default function Home({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: HomeProps) {
   const map = useTransitMap(currentUserId);
@@ -134,17 +123,10 @@ export default function Home({
       />
 
       {/* SHARED SIDEBAR */}
-      <MapSidebar
-        logo={
-          <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-            className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-          />
-        }
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
         onLogoClick={handleGoHome}
-        onItemClick={handleNavigation}
       />
 
       {/* INDEPENDENT HOME HEADER */}

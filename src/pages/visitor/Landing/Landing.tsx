@@ -3,13 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   Bell,
-  Car,
-  Home,
-  MapPin,
-  MessageSquare,
 } from "lucide-react";
-
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import {
   TransitMapCanvas,
@@ -24,19 +18,8 @@ import { useAccountProfile } from "@/components/account/accountProfileStore";
 import { parseSavedMapSelection } from "@/lib/routeMap";
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
+import { AppSidebar } from "@/components/sidebar";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
-
-// ==================================================
-// NAVIGATION
-// ==================================================
-
-const navItems = [
-  { label: "Recents", icon: Home },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-];
 
 // ==================================================
 // LANDING
@@ -158,38 +141,11 @@ map.handleSavedItemSelect(savedSelection);
       />
 
       {/* SHARED SIDEBAR */}
-      <MapSidebar
-        logo={
-          <img
-  src={qrouteWhiteLogo}
-  alt="Qroute"
-  className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-/>
-        }
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
         logoTitle="Refresh"
         onLogoClick={refreshPage}
-        onItemClick={handleClick}
-        compactOnMobile
-        footer={
-          !currentUserId ? (
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = "/login";
-              }}
-              className="
-                flex h-[40px] w-full mx-auto
-                items-center justify-center rounded-xl px-1
-                bg-[#d9dee3] text-xs font-semibold text-[#0f2a47] lg:w-[160px] lg:text-sm
-                transition-all duration-200
-                hover:-translate-y-0.5 hover:bg-white
-              "
-            >
-              Sign In
-            </button>
-          ) : undefined
-        }
+        onRequireLogin={() => setShowLoginPrompt(true)}
       />
 
       {/* INDEPENDENT HOME HEADER */}

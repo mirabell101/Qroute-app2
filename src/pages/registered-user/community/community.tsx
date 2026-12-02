@@ -2,12 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
-  Car,
   EyeOff,
   Flag,
-  Home as HomeIcon,
   ImagePlus,
-  MapPin,
   MessageSquare,
   Plus,
   Send,
@@ -16,13 +13,12 @@ import {
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import { CommunityPostMap } from "@/components/map/CommunityPostMap";
-import MapSidebar from "@/components/map-layout/MapSidebar";
 import PageHeader from "@/components/map-layout/PageHeader";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 import ProfileDropdown from "@/components/account/profiledropdown";
+import { AppSidebar } from "@/components/sidebar";
 import {
   createCommunityComment,
   createCommunityPost,
@@ -69,6 +65,7 @@ import type {
 
 interface CommunityProps {
   currentUserId: string | null;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
@@ -77,13 +74,6 @@ type Target = "start" | "destination";
 type PendingPhoto = { file: File; name: string; dataUrl: string };
 
 const MAX_PHOTOS = 5;
-
-const navItems = [
-  { label: "Recents", icon: HomeIcon, path: "/recents" },
-  { label: "Saved", icon: MapPin, path: "/saved" },
-  { label: "Your Contribution", icon: Car, path: "/contribution" },
-  { label: "Community", icon: MessageSquare, path: "/community" },
-];
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleString("en-PH", {
@@ -168,6 +158,7 @@ function CommunityAuthorAvatar({
 
 export default function Community({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: CommunityProps) {
   const navigate = useNavigate();
@@ -1016,55 +1007,11 @@ export default function Community({
 
   return (
     <main className="relative min-h-screen bg-[#f7f7f7] text-gray-900">
-      <MapSidebar
-  logo={
-    <img
-      src={qrouteWhiteLogo}
-      alt="QRoute"
-    className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-    />
-  }
-        logoTitle="Home"
-        onLogoClick={() => navigate("/")}
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
         activeItem="Community"
-        compactOnMobile
-        onItemClick={(label) => {
-  const item = navItems.find(
-    (navigationItem) => navigationItem.label === label
-  );
-
-  if (!item) return;
-
-  if (
-    !currentUserId &&
-    (label === "Saved" || label === "Your Contribution")
-  ) {
-    promptLogin();
-    return;
-  }
-
-  navigate(item.path);
-}}
-        footer={
-          !currentUserId ? (
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = "/login";
-              }}
-              className="
-                flex h-[40px] w-full mx-auto
-                items-center justify-center rounded-xl px-1
-                bg-[#d9dee3] text-xs font-semibold text-[#0f2a47] lg:w-[160px] lg:text-sm
-                transition-all duration-200
-                hover:-translate-y-0.5 hover:bg-white
-              "
-            >
-              Sign In
-            </button>
-          ) : undefined
-        }
+        onRequireLogin={promptLogin}
       />
 
       <div className="ml-[64px] min-h-screen sm:ml-[72px] lg:ml-[250px]">

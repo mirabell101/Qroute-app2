@@ -2,16 +2,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import {
-  Car,
-  Home,
-  MapPin,
-  MessageSquare,
-  Settings,
-} from "lucide-react";
-
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
-
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
@@ -25,7 +15,7 @@ import {
   useTransitMap,
 } from "@/components/transit-map";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
+import { AppSidebar } from "@/components/sidebar";
 import MapHeader from "@/components/map-layout/MapHeader";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
 
@@ -33,18 +23,6 @@ interface BaseProps {
   currentUserId: string;
   onLogout: () => Promise<void>;
 }
-
-// ==================================================
-// NAVIGATION
-// ==================================================
-
-const navItems = [
-  { label: "Recents", icon: Home },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-  { label: "Profile", icon: Settings },
-];
 
 // ==================================================
 // ADMIN LANDING
@@ -109,41 +87,11 @@ export default function Base({
       />
 
       {/* SHARED SIDEBAR */}
-      <MapSidebar
-        logo={
-          <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-            className="max-h-full max-w-full object-contain"
-          />
-        }
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin
         logoTitle="Refresh"
         onLogoClick={refreshPage}
-        onItemClick={navigateTo}
-        footer={
-          <button
-            type="button"
-            onClick={() => navigate("/admin/dashboard")}
-            className="
-              group flex h-[40px] w-[160px] mx-auto
-              items-center justify-center gap-2 rounded-xl
-              bg-[#d9dee3] font-semibold text-[#0f2a47]
-              transition-all duration-200
-              hover:-translate-y-0.5 hover:bg-white
-            "
-          >
-            <Settings
-              size={16}
-              strokeWidth={2}
-              className="transition-transform duration-200 group-hover:rotate-45"
-            />
-
-            <span className="text-[13px]">
-              Manage Site
-            </span>
-          </button>
-        }
       />
 
       {/* SHARED HEADER */}

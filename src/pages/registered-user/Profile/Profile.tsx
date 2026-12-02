@@ -9,11 +9,13 @@ import {
 
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 import AccountAvatar from "@/components/account/AccountAvatar";
+import { AppSidebar } from "@/components/sidebar";
 
 import { getLegacyProfilePhotoFile } from "@/lib/legacyAccountPhoto";
 
 interface ProfileProps {
   currentUserId: string;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
@@ -52,7 +54,7 @@ function clearLegacyAccountData(): boolean {
   }
 }
 
-function Profile({ currentUserId, onLogout }: ProfileProps) {
+function Profile({ currentUserId, isAdmin = false, onLogout }: ProfileProps) {
   const {
     userId: profileUserId,
     account,
@@ -351,11 +353,18 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
   // ============================================================
 
   return (
-    <main className="min-h-screen bg-[#F5F8FC] px-4 py-6 sm:px-8 lg:px-12">
+    <>
+    <AppSidebar
+      currentUserId={currentUserId}
+      isAdmin={isAdmin}
+      activeItem={isAdmin ? "Profile" : undefined}
+    />
+
+    <main className="ml-[64px] min-h-screen bg-[#F5F8FC] px-4 py-6 sm:ml-[72px] sm:px-8 lg:ml-[250px] lg:px-12">
       <div className="mx-auto max-w-5xl">
 
 {/* TOP NAVIGATION */}
-<div className="fixed left-[80px] top-[64px] z-20 flex items-center justify-start">
+<div className="fixed left-[80px] top-[64px] z-20 flex items-center justify-start sm:left-[88px] lg:left-[266px]">
   <button
     type="button"
     onClick={() => {
@@ -652,6 +661,7 @@ className="inline-flex items-center gap-2 rounded-lg px-3 py-2 -ml-4 text-sm fon
         </p>
       </div>
     </main>
+    </>
   );
 }
 

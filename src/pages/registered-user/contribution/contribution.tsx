@@ -1,4 +1,3 @@
-import { useNavigate } from "react-router-dom";
 import {
   useCallback,
   useEffect,
@@ -9,18 +8,13 @@ import {
 
 import {
   Bell,
-  Car,
-  Home as HomeIcon,
-  MapPin,
-  MessageSquare,
   Plus,
 } from "lucide-react";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
 import MapHeader from "@/components/map-layout/MapHeader";
 import ProfileDropdown from "@/components/account/profiledropdown";
+import { AppSidebar } from "@/components/sidebar";
 
 import ContributionHistory from "@/components/contributions/ContributionHistory";
 import ContributionFormModal from "@/components/contributions/ContributionFormModal";
@@ -75,6 +69,7 @@ import type {
 } from "@/lib/routePlacement";
 
 interface ContributionProps {
+  isAdmin?: boolean;
   currentUserId: string;
   onLogout: () => void;
 }
@@ -133,13 +128,6 @@ const MAX_PHOTOS = 3;
 const MAX_ROUTE_POINTS = 60;
 const MAX_PROPOSED_ROUTE_POINTS = 100;
 
-const navItems = [
-  { label: "Recents", icon: HomeIcon },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-];
-
 function safeColor(color: string | undefined) {
   return color && /^#[0-9a-fA-F]{3,8}$/.test(color)
     ? color
@@ -189,10 +177,9 @@ function toRoutePoint(point: ExistingPoint): RoutePoint {
 
 export default function Contribution({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: ContributionProps) {
-  const navigate = useNavigate();
-
   // Page and modal state
   const [showModal, setShowModal] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
@@ -2299,25 +2286,6 @@ export default function Contribution({
   };
 
   // Navigation and display data
-  const handleNavigation = (label: string) => {
-    switch (label) {
-      case "Recents":
-        navigate("/recents");
-        break;
-      case "Saved":
-        navigate("/saved");
-        break;
-      case "Your Contribution":
-        navigate("/contribution");
-        break;
-      case "Community":
-        navigate("/community");
-        break;
-      default:
-        break;
-    }
-  };
-
   const terminalPhotoPreviews: PhotoPreview[] = photos.map((photo) => ({
     previewUrl: photo.previewUrl,
     fileName: photo.file.name,
@@ -2325,19 +2293,10 @@ export default function Contribution({
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#f7f7f7]">
-      <MapSidebar
-        logo={
-          <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-    className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-          />
-        }
-        logoTitle="Home"
-        onLogoClick={() => navigate("/home")}
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
         activeItem="Your Contribution"
-        onItemClick={handleNavigation}
       />
 
       
