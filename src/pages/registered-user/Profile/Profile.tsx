@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
 
-interface Account {
-  id: string;
-  username: string;
-  email: string;
-  password: string;
-  profilePicture?: string | null;
-}
+import { useEffect, useRef, useState } from "react";
+
+import {
+  updateAccountPassword,
+  updateAccountUsername,
+  uploadAccountPhoto,
+} from "@/lib/accountApi";
+
+import { useAccountProfile } from "@/components/account/accountProfileStore";
+import AccountAvatar from "@/components/account/AccountAvatar";
+
+import { getLegacyProfilePhotoFile } from "@/lib/legacyAccountPhoto";
 
 interface ProfileProps {
   currentUserId: string;
@@ -15,205 +19,205 @@ interface ProfileProps {
 
 const ACCOUNTS_KEY = "qroute_accounts";
 
-function getStoredAccounts(): Account[] {
+function getLegacyProfilePhoto(userId: string): File | null {
   try {
     const stored = localStorage.getItem(ACCOUNTS_KEY);
-    return stored ? (JSON.parse(stored) as Account[]) : [];
+
+    if (!stored) return null;
+
+    const accounts: unknown = JSON.parse(stored);
+
+    if (!Array.isArray(accounts)) return null;
+
+    const account = accounts.find(
+      (candidate) =>
+        typeof candidate === "object" &&
+        candidate !== null &&
+        "id" in candidate &&
+        candidate.id === userId,
+    );
+
+    return getLegacyProfilePhotoFile(account, userId);
   } catch {
-    return [];
+    return null;
   }
 }
 
-const SUBMITTED_KEY = "qroute_submitted_contributions";
-
-interface SubmittedContribution {
-  id: string;
-  userId: string;
-  status: "Pending" | "Approved" | "Needs Revision";
-  submittedAt: string;
-}
-
-interface RewardRecord {
-  totalPoints: number;
-  awardedContributionIds: string[];
-}
-
-const getRewardsStorageKey = (userId: string) =>
-  `qroute_rewards_${userId}`;
-
-function getStoredRewards(userId: string): RewardRecord {
+function clearLegacyAccountData(): boolean {
   try {
-    const stored = localStorage.getItem(getRewardsStorageKey(userId));
-
-    if (stored) {
-      const parsed = JSON.parse(stored) as Partial<RewardRecord>;
-
-      return {
-        totalPoints:
-          typeof parsed.totalPoints === "number" ? parsed.totalPoints : 0,
-        awardedContributionIds: Array.isArray(
-          parsed.awardedContributionIds,
-        )
-          ? parsed.awardedContributionIds
-          : [],
-      };
-    }
+    localStorage.removeItem(ACCOUNTS_KEY);
+    return true;
   } catch {
-    // Use the default rewards record if storage cannot be read.
+    return false;
   }
-
-  return {
-    totalPoints: 0,
-    awardedContributionIds: [],
-  };
 }
-
-const BADGE_MILESTONES = [
-  { name: "First Contributor", required: 1, emoji: "🌱" },
-  { name: "Route Explorer", required: 5, emoji: "🧭" },
-  { name: "Fare Guide", required: 10, emoji: "💡" },
-  { name: "Commuter Champion", required: 25, emoji: "🏆" },
-  { name: "QRoute Legend", required: 50, emoji: "⭐" },
-];
 
 function Profile({ currentUserId, onLogout }: ProfileProps) {
-  const [accounts, setAccounts] = useState<Account[]>(getStoredAccounts);
+  const {
+    userId: profileUserId,
+    account,
+    error: profileError,
+    setAccount,
+  } = useAccountProfile();
+
+  const currentAccount =
+    profileUserId === currentUserId ? account : null;
+
+  const loadError =
+    profileUserId === currentUserId ? profileError : null;
+
+  const initializedUserId = useRef<string | null>(null);
+
   const [editingUsername, setEditingUsername] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
 
-  const [username, setUsername] = useState(
-    accounts.find((account) => account.id === currentUserId)?.username ?? ""
-  );
+  const [username, setUsername] = useState("");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+
   const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState<"success" | "error">("error");
-
-  const [rewards, setRewards] = useState<RewardRecord>(() =>
-  getStoredRewards(currentUserId),
-);
-
-useEffect(() => {
-  if (!currentUserId) return;
-
-  let submittedContributions: SubmittedContribution[] = [];
-
-  try {
-    const stored = localStorage.getItem(SUBMITTED_KEY);
-    submittedContributions = stored
-      ? (JSON.parse(stored) as SubmittedContribution[])
-      : [];
-  } catch {
-    return;
-  }
-
-  const approvedContributions = submittedContributions
-    .filter(
-      (post) =>
-        post.userId === currentUserId && post.status === "Approved",
-    )
-    .sort(
-      (a, b) =>
-        new Date(a.submittedAt).getTime() -
-        new Date(b.submittedAt).getTime(),
-    );
-
-  const currentRewards = getStoredRewards(currentUserId);
-  const awardedIds = new Set(currentRewards.awardedContributionIds);
-
-  const newlyApproved = approvedContributions.filter(
-    (post) => !awardedIds.has(post.id),
+  const [messageType, setMessageType] = useState<"success" | "error">(
+    "error",
   );
 
-  if (newlyApproved.length === 0) {
-    setRewards(currentRewards);
-    return;
-  }
+  const [savingUsername, setSavingUsername] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  let totalPoints = currentRewards.totalPoints;
-  const updatedIds = [...currentRewards.awardedContributionIds];
+  const [profileInitializationPending, setProfileInitializationPending] =
+    useState(true);
 
-  newlyApproved.forEach((post) => {
-    totalPoints += updatedIds.length === 0 ? 75 : 50;
-    updatedIds.push(post.id);
-  });
+  // ============================================================
+  // PROFILE INITIALIZATION AND LEGACY PHOTO MIGRATION
+  // ============================================================
 
-  const updatedRewards: RewardRecord = {
-    totalPoints,
-    awardedContributionIds: updatedIds,
-  };
+  useEffect(() => {
+    if (
+      profileUserId !== currentUserId ||
+      !currentAccount ||
+      initializedUserId.current === currentUserId
+    ) {
+      return;
+    }
 
-  try {
-    localStorage.setItem(
-      getRewardsStorageKey(currentUserId),
-      JSON.stringify(updatedRewards),
-    );
+    initializedUserId.current = currentUserId;
 
-    setRewards(updatedRewards);
-  } catch {
-    // Keep the current rewards if the browser cannot save the update.
-    setRewards(currentRewards);
-  }
-}, [currentUserId]);
+    let cancelled = false;
 
-  const currentAccount = accounts.find(
-    (account) => account.id === currentUserId
-  );
+    void (async () => {
+      let loadedAccount = currentAccount;
 
-  const showMessage = (text: string, type: "success" | "error" = "error") => {
+      const legacyPhoto = getLegacyProfilePhoto(currentUserId);
+
+      let migrationMessage = "";
+
+      if (legacyPhoto && loadedAccount.profilePhotoUrl === null) {
+        try {
+          loadedAccount = await uploadAccountPhoto(
+            currentUserId,
+            legacyPhoto,
+          );
+
+          if (cancelled) return;
+
+          setAccount(loadedAccount);
+        } catch (error) {
+          migrationMessage = `Account loaded, but the old profile photo could not be migrated: ${
+            error instanceof Error
+              ? error.message
+              : "Please try again."
+          }`;
+        }
+      }
+
+      if (cancelled) return;
+
+      const legacyDataCleared = clearLegacyAccountData();
+
+      setProfileInitializationPending(false);
+
+      setUsername(loadedAccount.username ?? "");
+
+      setEditingUsername(false);
+      setChangingPassword(false);
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+
+      setMessage(
+        [
+          migrationMessage,
+          !legacyDataCleared
+            ? "Saved account data could not be removed from this browser."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+
+      setMessageType("error");
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentAccount, currentUserId, profileUserId, setAccount]);
+
+  // ============================================================
+  // MESSAGE HANDLING
+  // ============================================================
+
+  const showMessage = (
+    text: string,
+    type: "success" | "error" = "error",
+  ) => {
     setMessage(text);
     setMessageType(type);
   };
 
-  const saveAccounts = (updatedAccounts: Account[]) => {
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(updatedAccounts));
-    setAccounts(updatedAccounts);
-  };
+  // ============================================================
+  // PROFILE PHOTO UPLOAD
+  // ============================================================
 
-  const handleProfilePhotoChange = (
-    event: React.ChangeEvent<HTMLInputElement>
+  const handleProfilePhotoChange = async (
+    event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
 
     if (!file || !currentAccount) return;
 
-    if (!file.type.startsWith("image/")) {
-      showMessage("Please select a valid image file.");
-      event.target.value = "";
-      return;
-    }
+    setUploadingPhoto(true);
 
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        showMessage("Unable to read the selected image.");
-        return;
-      }
-
-      const latestAccounts = getStoredAccounts();
-
-      const updatedAccounts = latestAccounts.map((account) =>
-        account.id === currentUserId
-          ? { ...account, profilePicture: reader.result as string }
-          : account
+    try {
+      const updatedAccount = await uploadAccountPhoto(
+        currentUserId,
+        file,
       );
 
-      saveAccounts(updatedAccounts);
+      // Updating the account automatically updates AccountAvatar.
+      setAccount(updatedAccount);
+
       showMessage("Profile photo updated successfully.", "success");
-    };
-
-    reader.onerror = () => {
-      showMessage("Unable to read the selected image.");
-    };
-
-    reader.readAsDataURL(file);
-    event.target.value = "";
+    } catch (error) {
+      showMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to update profile photo.",
+      );
+    } finally {
+      setUploadingPhoto(false);
+      event.target.value = "";
+    }
   };
 
-  const handleUsernameSave = () => {
+  // ============================================================
+  // USERNAME UPDATE
+  // ============================================================
+
+  const handleUsernameSave = async () => {
     const trimmedUsername = username.trim();
 
     if (!trimmedUsername) {
@@ -226,42 +230,37 @@ useEffect(() => {
       return;
     }
 
-    const latestAccounts = getStoredAccounts();
-    const updatedAccounts = latestAccounts.map((account) =>
-      account.id === currentUserId
-        ? { ...account, username: trimmedUsername }
-        : account
-    );
+    setSavingUsername(true);
 
-    if (!latestAccounts.some((account) => account.id === currentUserId)) {
-      showMessage("Account not found.");
-      return;
+    try {
+      const updatedAccount = await updateAccountUsername(
+        currentUserId,
+        trimmedUsername,
+      );
+
+      setAccount(updatedAccount);
+      setUsername(updatedAccount.username ?? "");
+      setEditingUsername(false);
+
+      showMessage("Username updated successfully.", "success");
+    } catch (error) {
+      showMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to update username.",
+      );
+    } finally {
+      setSavingUsername(false);
     }
-
-    saveAccounts(updatedAccounts);
-    setUsername(trimmedUsername);
-    setEditingUsername(false);
-    showMessage("Username updated successfully.", "success");
   };
 
-  const handlePasswordSave = () => {
-    const latestAccounts = getStoredAccounts();
-    const account = latestAccounts.find(
-      (item) => item.id === currentUserId
-    );
+  // ============================================================
+  // PASSWORD UPDATE
+  // ============================================================
 
-    if (!account) {
-      showMessage("Account not found.");
-      return;
-    }
-
+  const handlePasswordSave = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
       showMessage("Please complete all password fields.");
-      return;
-    }
-
-    if (currentPassword !== account.password) {
-      showMessage("Your current password is incorrect.");
       return;
     }
 
@@ -270,11 +269,11 @@ useEffect(() => {
       /[A-Z]/.test(newPassword) &&
       /[a-z]/.test(newPassword) &&
       /\d/.test(newPassword) &&
-      /[!@#$%^&*(),.?":{}|<>_\-]/.test(newPassword);
+      /[!@#$%^&*(),.?":{}|<>\_-]/.test(newPassword);
 
     if (!strongPassword) {
       showMessage(
-        "New password must be at least 8 characters and include uppercase, lowercase, a number, and a special character."
+        "New password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.",
       );
       return;
     }
@@ -285,45 +284,52 @@ useEffect(() => {
     }
 
     if (newPassword === currentPassword) {
-      showMessage("Your new password must differ from your current password.");
+      showMessage(
+        "Your new password must differ from your current password.",
+      );
       return;
     }
 
-    const updatedAccounts = latestAccounts.map((item) =>
-      item.id === currentUserId
-        ? { ...item, password: newPassword }
-        : item
-    );
+    setSavingPassword(true);
 
-    saveAccounts(updatedAccounts);
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setChangingPassword(false);
-    showMessage("Password updated successfully.", "success");
+    try {
+      await updateAccountPassword(
+        currentUserId,
+        currentPassword,
+        newPassword,
+      );
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+
+      setChangingPassword(false);
+
+      showMessage("Password updated successfully.", "success");
+    } catch (error) {
+      showMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to update password.",
+      );
+    } finally {
+      setSavingPassword(false);
+    }
   };
+
+  // ============================================================
+  // LOADING STATE
+  // ============================================================
 
   if (!currentAccount) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-gray-500">Account not found.</p>
-      </div>
-    );
-  }
-
-  return (
-    <main className="min-h-screen bg-white px-10 py-8">
-      {/* HEADER */}
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => {
-            window.location.href = "/home";
-          }}
-          className="text-sm font-medium text-gray-600 transition-colors hover:text-black"
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4">
+        <p
+          className="text-sm text-gray-500"
+          role={loadError ? "alert" : undefined}
         >
-          ← Back
-        </button>
+          {loadError || "Loading account..."}
+        </p>
 
         <button
           type="button"
@@ -332,209 +338,232 @@ useEffect(() => {
         >
           Log Out
         </button>
-      </div>
+      </main>
+    );
+  }
 
-      {/* PROFILE */}
-      <div className="mx-auto mt-16 flex w-full max-w-[500px] flex-col items-center">
-        {/* PROFILE PICTURE */}
-        <div className="flex h-[130px] w-[130px] items-center justify-center overflow-hidden rounded-full border border-[#d9d9d9] bg-[#eeeeee]">
-          {currentAccount.profilePicture ? (
-            <img
-              src={currentAccount.profilePicture}
-              alt="Profile"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[#d6d6d6]">
-              <svg
-                viewBox="0 0 24 24"
-                className="h-[75px] w-[75px] text-[#777777]"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-5.33 0-8 2.67-8 6v2h16v-2c0-3.33-2.67-6-8-6Z" />
-              </svg>
-            </div>
-          )}
+  // ============================================================
+  // PROFILE PAGE
+  // ============================================================
+
+  // ============================================================
+  // PROFILE PAGE
+  // ============================================================
+
+  return (
+    <main className="min-h-screen bg-[#F5F8FC] px-4 py-6 sm:px-8 lg:px-12">
+      <div className="mx-auto max-w-5xl">
+
+{/* TOP NAVIGATION */}
+<div className="fixed left-[80px] top-[64px] z-20 flex items-center justify-start">
+  <button
+    type="button"
+    onClick={() => {
+      window.location.href = "/home";
+    }}
+className="inline-flex items-center gap-2 rounded-lg px-3 py-2 -ml-4 text-sm font-medium text-[#12395A] transition hover:bg-white"
+  >
+    <span className="text-lg">←</span>
+    Back to Home
+  </button>
+</div>
+
+        {/* PAGE INTRODUCTION */}
+        <div className="mt-12 mb-7">
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#6355F5]">
+            Account Settings
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#12395A] sm:text-4xl">
+            My Profile
+          </h1>
+          <p className="mt-2 text-sm text-gray-500">
+            Manage your personal information and account security.
+          </p>
         </div>
 
-        {/* ACCOUNT INFORMATION */}
-        <h1 className="mt-6 text-[24px] font-semibold text-black">
-          {currentAccount.username}
-        </h1>
+        {/* PROFILE OVERVIEW */}
+        <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="h-28 bg-gradient-to-r from-[#12395A] to-[#315D85]" />
 
-        <p className="mt-1 text-[13px] text-gray-500">
-          {currentAccount.email}
-        </p>
+          <div className="px-5 pb-6 sm:px-8">
+            <div className="-mt-14 flex flex-col items-center gap-4 sm:flex-row sm:items-end">
+              <div className="rounded-full border-4 border-white bg-white shadow-md">
+                <AccountAvatar
+                  account={currentAccount}
+                  className="h-28 w-28 border border-gray-200 bg-[#eeeeee]"
+                  iconSize={65}
+                />
+              </div>
 
-        {/* POINTS AND BADGES */}
-<section className="mt-8 w-full rounded-xl border border-gray-200 bg-white p-5 shadow-[0_2px_8px_rgba(0,0,0,0.05)]">
-  <h2 className="text-base font-semibold text-gray-900">
-    Points and Badges
-  </h2>
+              <div className="min-w-0 flex-1 pb-1 text-center sm:text-left">
+                <h2 className="break-words text-xl font-bold text-[#12395A]">
+                  {currentAccount.displayName ||
+                    currentAccount.username ||
+                    currentAccount.email}
+                </h2>
+                <p className="mt-1 break-all text-sm text-gray-500">
+                  {currentAccount.email}
+                </p>
+              </div>
 
-  <div className="mt-4 rounded-lg bg-[#f4f2ff] p-4">
-    <p className="text-sm font-medium text-gray-600">Total QPoints</p>
+              <div className="pb-1">
+                <input
+                  id="profile-photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={handleProfilePhotoChange}
+                  disabled={profileInitializationPending || uploadingPhoto}
+                />
 
-    <p className="mt-1 text-3xl font-bold text-[#6355F5]">
-      {rewards.totalPoints.toLocaleString()}
-    </p>
-
-    <p className="mt-1 text-xs text-gray-500">
-      Earn points from approved contributions.
-    </p>
-  </div>
-
-  <div className="mt-5">
-    <div className="flex items-center justify-between gap-3">
-      <h3 className="text-sm font-semibold text-gray-900">
-        Earned Badges
-      </h3>
-
-      <span className="text-xs text-gray-500">
-        {
-          BADGE_MILESTONES.filter(
-            (badge) =>
-              rewards.awardedContributionIds.length >= badge.required,
-          ).length
-        } / {BADGE_MILESTONES.length}
-      </span>
-    </div>
-
-    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {BADGE_MILESTONES.map((badge) => {
-        const earned =
-          rewards.awardedContributionIds.length >= badge.required;
-
-        return (
-          <div
-            key={badge.name}
-            className={`flex items-center gap-3 rounded-lg border p-3 ${
-              earned
-                ? "border-[#d8d2ff] bg-[#faf9ff]"
-                : "border-gray-200 bg-gray-50 opacity-65"
-            }`}
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-xl">
-              {earned ? badge.emoji : "🔒"}
-            </div>
-
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-gray-900">
-                {badge.name}
-              </p>
-
-              <p className="mt-0.5 text-xs text-gray-500">
-                {earned
-                  ? "Badge earned"
-                  : `${badge.required} approved contributions required`}
-              </p>
+                <label
+                  htmlFor="profile-photo"
+                  aria-disabled={profileInitializationPending || uploadingPhoto}
+                  className={`inline-flex items-center justify-center rounded-lg bg-[#6355F5] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition ${
+                    profileInitializationPending || uploadingPhoto
+                      ? "cursor-not-allowed opacity-60"
+                      : "cursor-pointer hover:bg-[#5547E8]"
+                  }`}
+                >
+                  {profileInitializationPending
+                    ? "Preparing Profile..."
+                    : uploadingPhoto
+                      ? "Uploading Photo..."
+                      : "Change Photo"}
+                </label>
+              </div>
             </div>
           </div>
-        );
-      })}
-    </div>
-  </div>
-</section>
+        </section>
 
+        {/* STATUS MESSAGE */}
         {message && (
-          <p
+          <div
             role="status"
-            className={`mt-4 max-w-full text-center text-sm ${
-              messageType === "success" ? "text-green-600" : "text-red-600"
+            className={`mt-5 rounded-xl border px-4 py-3 text-sm ${
+              messageType === "success"
+                ? "border-green-200 bg-green-50 text-green-700"
+                : "border-red-200 bg-red-50 text-red-700"
             }`}
           >
             {message}
-          </p>
+          </div>
         )}
 
-        {/* CHANGE PHOTO */}
-        <input
-          id="profile-photo"
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={handleProfilePhotoChange}
-        />
-
-        <label
-          htmlFor="profile-photo"
-          className="mt-6 cursor-pointer rounded-[6px] bg-[#6355F5] px-6 py-2.5 text-[12px] font-medium text-white transition-colors hover:bg-[#5547E8]"
-        >
-          Change Photo
-        </label>
-
-        {/* EDIT USERNAME */}
-        <section className="mt-8 w-full border-t border-gray-200 pt-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-gray-900">
-              Username
+        {/* ACCOUNT INFORMATION */}
+        <section className="mt-7 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-6">
+            <h2 className="text-lg font-bold text-[#12395A]">
+              Account Information
             </h2>
-
-            {!editingUsername && (
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername(currentAccount.username);
-                  setEditingUsername(true);
-                  setMessage("");
-                }}
-                className="text-sm font-medium text-[#6355F5] hover:underline"
-              >
-                Edit
-              </button>
-            )}
+            <p className="mt-1 text-sm text-gray-500">
+              Your basic account details.
+            </p>
           </div>
 
-          {editingUsername ? (
-            <div className="mt-3 space-y-3">
-              <input
-                type="text"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                maxLength={30}
-                autoComplete="username"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
-                placeholder="Enter username"
-              />
+          {/* EMAIL */}
+          <div className="border-b border-gray-100 pb-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+              Email Address
+            </p>
+            <p className="mt-2 break-all text-sm font-medium text-gray-800">
+              {currentAccount.email}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              Your registered email address.
+            </p>
+          </div>
 
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleUsernameSave}
-                  className="rounded-md bg-[#6355F5] px-4 py-2 text-sm font-medium text-white hover:bg-[#5547E8]"
-                >
-                  Save Username
-                </button>
+          {/* USERNAME */}
+          <div className="pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                  Username
+                </p>
+                {!editingUsername && (
+                  <p className="mt-2 text-sm font-medium text-gray-800">
+                    {currentAccount.username ?? "Not set"}
+                  </p>
+                )}
+              </div>
 
+              {!editingUsername && (
                 <button
                   type="button"
                   onClick={() => {
-                    setUsername(currentAccount.username);
-                    setEditingUsername(false);
+                    setUsername(currentAccount.username ?? "");
+                    setEditingUsername(true);
                     setMessage("");
                   }}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  className="rounded-lg border border-[#6355F5]/30 px-4 py-2 text-sm font-semibold text-[#6355F5] transition hover:bg-[#6355F5]/5"
                 >
-                  Cancel
+                  Edit Username
                 </button>
-              </div>
+              )}
             </div>
-          ) : (
-            <p className="mt-2 text-sm text-gray-600">
-              {currentAccount.username}
-            </p>
-          )}
+
+            {editingUsername && (
+              <div className="mt-4 space-y-3">
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  maxLength={30}
+                  autoComplete="username"
+                  className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm text-gray-800 outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
+                  placeholder="Enter username"
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleUsernameSave()}
+                    disabled={savingUsername}
+                    className="rounded-lg bg-[#6355F5] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5547E8] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {savingUsername ? "Saving..." : "Save Changes"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUsername(currentAccount.username ?? "");
+                      setEditingUsername(false);
+                      setMessage("");
+                    }}
+                    className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* CHANGE PASSWORD */}
-        <section className="mt-6 w-full border-t border-gray-200 pt-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-gray-900">
-              Password
+        {/* ACCOUNT SECURITY */}
+        <section className="mt-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-lg font-bold text-[#12395A]">
+              Account Security
             </h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Keep your account secure by updating your password.
+            </p>
+          </div>
 
-            {!changingPassword && (
+          {!changingPassword ? (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#F5F8FC] p-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-800">
+                  Password
+                </p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Update your password to protect your account.
+                </p>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
@@ -544,39 +573,43 @@ useEffect(() => {
                   setConfirmPassword("");
                   setMessage("");
                 }}
-                className="text-sm font-medium text-[#6355F5] hover:underline"
+                className="rounded-lg border border-[#6355F5]/30 bg-white px-4 py-2 text-sm font-semibold text-[#6355F5] transition hover:bg-[#6355F5]/5"
               >
                 Change Password
               </button>
-            )}
-          </div>
-
-          {changingPassword && (
-            <div className="mt-3 space-y-3">
+            </div>
+          ) : (
+            <div className="space-y-4">
               <input
                 type="password"
                 value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
+                onChange={(event) =>
+                  setCurrentPassword(event.target.value)
+                }
                 autoComplete="current-password"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
                 placeholder="Current password"
               />
 
               <input
                 type="password"
                 value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
+                onChange={(event) =>
+                  setNewPassword(event.target.value)
+                }
                 autoComplete="new-password"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
                 placeholder="New password"
               />
 
               <input
                 type="password"
                 value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
+                onChange={(event) =>
+                  setConfirmPassword(event.target.value)
+                }
                 autoComplete="new-password"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
                 placeholder="Confirm new password"
               />
 
@@ -588,10 +621,11 @@ useEffect(() => {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={handlePasswordSave}
-                  className="rounded-md bg-[#6355F5] px-4 py-2 text-sm font-medium text-white hover:bg-[#5547E8]"
+                  onClick={() => void handlePasswordSave()}
+                  disabled={savingPassword}
+                  className="rounded-lg bg-[#6355F5] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5547E8] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Save Password
+                  {savingPassword ? "Saving..." : "Save Password"}
                 </button>
 
                 <button
@@ -603,7 +637,7 @@ useEffect(() => {
                     setConfirmPassword("");
                     setMessage("");
                   }}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
                 >
                   Cancel
                 </button>
@@ -611,6 +645,11 @@ useEffect(() => {
             </div>
           )}
         </section>
+
+        {/* FOOTER */}
+        <p className="py-8 text-center text-xs text-gray-400">
+          QRoute Account Settings
+        </p>
       </div>
     </main>
   );

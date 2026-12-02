@@ -1,3 +1,5 @@
+import { COMMUNITY_REPORT_REASONS } from "../src/lib/communityReport.ts";
+
 export interface CommunityPointInput {
   name: string;
   latitude: number;
@@ -11,6 +13,14 @@ export interface CommunityPostInput {
   destination: CommunityPointInput;
   transportTypeId: number | null;
   photoPaths: string[];
+}
+
+export type CommunityReportTargetType = "post" | "comment" | "user";
+
+export interface CommunityReportInput {
+  targetType: CommunityReportTargetType;
+  reason: (typeof COMMUNITY_REPORT_REASONS)[number];
+  description: string | null;
 }
 
 export function isCommunityPostId(value: string): boolean {
@@ -39,6 +49,49 @@ function parsePoint(value: unknown): CommunityPointInput | null {
   const name = point.name.trim();
   if (!name || name.length > 180) return null;
   return { name, latitude: point.latitude, longitude: point.longitude };
+}
+
+export function parseCommunityReportInput(
+  value: unknown,
+): ParseResult<CommunityReportInput> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { data: null, error: "Report details are required." };
+  }
+
+  const input = value as Record<string, unknown>;
+  const targetType = input.targetType;
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const descriptionValue = input.description;
+  const description =
+    typeof descriptionValue === "string" ? descriptionValue.trim() : "";
+
+  if (targetType !== "post" && targetType !== "comment" && targetType !== "user") {
+    return { data: null, error: "Select a valid report target." };
+  }
+  if (!COMMUNITY_REPORT_REASONS.some((option) => option === reason)) {
+    return { data: null, error: "Select a valid report reason." };
+  }
+  if (descriptionValue !== undefined && typeof descriptionValue !== "string") {
+    return { data: null, error: "Report details must be text." };
+  }
+  if (description.length > 2000) {
+    return {
+      data: null,
+      error: "Report details must be 2000 characters or fewer.",
+    };
+  }
+  if (reason === "Other" && !description) {
+    return { data: null, error: "Please explain the other report reason." };
+  }
+
+  return {
+    data: {
+      targetType,
+      reason,
+      description: description || null,
+    },
+    error: null,
+  };
 }
 
 export function parseCommunityPostInput(value: unknown): ParseResult<CommunityPostInput> {

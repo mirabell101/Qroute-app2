@@ -1,18 +1,25 @@
 
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
+import AccountAvatar from "@/components/account/AccountAvatar";
+import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
+import { useAccountProfile } from "@/components/account/accountProfileStore";
+import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import { logoutCurrentDevice } from "@/lib/authLogout";
 import {
   LayoutDashboard,
   Route,
+  Receipt,
   FileText,
   Flag,
   Users,
   Settings as SettingsIcon,
   MapPinned,
   Menu,
+  LogOut,
   X,
   UserRound,
-  ShieldCheck,
   LockKeyhole,
   DatabaseBackup,
   Download,
@@ -20,7 +27,6 @@ import {
   RotateCcw,
   Save,
   Monitor,
-  CalendarDays,
   CheckCircle2,
   AlertCircle,
   Eye,
@@ -37,6 +43,11 @@ type Backup = {
 const navigationItems = [
   { label: "Dashboard", icon: LayoutDashboard, path: "/admin/dashboard" },
   { label: "Route Management", icon: Route, path: "/admin/routes" },
+  {
+    label: "Fare Management",
+    icon: Receipt,
+    path: "/admin/fare-management",
+  },
   {
     label: "Post Management",
     icon: FileText,
@@ -56,13 +67,39 @@ const initialBackups: Backup[] = [
 export default function Settings() {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { userId, account } = useAccountProfile();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+const [logoutError, setLogoutError] = useState<string | null>(null);
 
-  // Admin account
-  const [adminName, setAdminName] = useState("Admin");
-  const [adminRole, setAdminRole] = useState("Administrator");
+  const adminDisplayName =
+    account?.displayName?.trim() ||
+    account?.username?.trim() ||
+    (account?.email ? account.email.split("@")[0] : null) ||
+    "Admin";
+  const adminEmail = account?.email || "Administrator";
 
+const handleLogout = async () => {
+  if (isLoggingOut) return;
+
+  setIsLoggingOut(true);
+  setLogoutError(null);
+
+  try {
+    await logoutCurrentDevice();
+
+    navigate("/login", { replace: true });
+  } catch (error: unknown) {
+    setLogoutError(
+      error instanceof Error
+        ? error.message
+        : "Unable to sign out. Please try again.",
+    );
+  } finally {
+    setIsLoggingOut(false);
+  }
+};
   // Password modal
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -194,9 +231,11 @@ export default function Settings() {
       >
         <div className="flex h-[105px] items-center border-b border-white/10 px-7">
           <div>
-            <h1 className="text-[32px] font-extrabold tracking-[-1.5px]">
-              QRoute
-            </h1>
+            <img
+              src={qrouteWhiteLogo}
+              alt="QRoute Logo"
+              className="h-auto w-[150px] object-contain"
+            />
             <p className="mt-0.5 text-xs tracking-wide text-blue-200">
               ADMINISTRATION
             </p>
@@ -250,11 +289,31 @@ export default function Settings() {
 
           <button
             type="button"
-            onClick={() => navigate("/admin")}
+            onClick={() => {
+              const destination =
+                getAdminNavigationDestination("Preview of the System");
+              if (destination) navigate(destination);
+            }}
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
           >
             <MapPinned size={17} />
             Preview of the System
+          </button>
+{logoutError && (
+  <p
+    role="alert"
+    className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+  >
+    {logoutError}
+  </p>
+)}
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20"
+          >
+            <LogOut size={17} />
+            Sign Out
           </button>
         </div>
       </aside>
@@ -283,13 +342,28 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DCE9F7] font-bold text-[#102E4D]">
-              A
-            </div>
-            <div className="hidden sm:block">
-              <p className="text-sm font-semibold text-slate-800">Admin</p>
-              <p className="text-xs text-slate-500">Administrator</p>
+          <div className="flex items-center gap-3 sm:gap-5">
+            <AdminNotificationBell adminUserId={userId ?? ""} />
+
+            <div className="hidden h-9 w-px bg-slate-200 sm:block" />
+
+            <div className="flex items-center gap-2.5">
+              <AccountAvatar
+                account={account}
+                className="h-10 w-10 bg-[#DCE9F7] font-bold text-[#102E4D]"
+                iconSize={20}
+              />
+              <div className="hidden sm:block text-left">
+                <p className="text-sm font-semibold text-slate-800">
+                  {adminDisplayName}
+                </p>
+                <p
+                  className="text-xs text-slate-500 max-w-[180px] truncate"
+                  title={adminEmail}
+                >
+                  {adminEmail}
+                </p>
+              </div>
             </div>
           </div>
         </header>
@@ -329,16 +403,18 @@ export default function Settings() {
                 <div className="rounded-xl border border-slate-200 bg-white p-5">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-4">
-                      <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#102E4D] text-[#102E4D]">
-                        <UserRound size={30} />
-                      </div>
+                      <AccountAvatar
+                        account={account}
+                        className="h-14 w-14 border-2 border-[#102E4D] bg-[#DCE9F7] font-bold text-[#102E4D]"
+                        iconSize={30}
+                      />
 
                       <div>
                         <p className="font-semibold text-slate-800">
-                          {adminName}
+                          {adminDisplayName}
                         </p>
                         <p className="mt-1 text-xs text-[#5279A3]">
-                          {adminRole}
+                          {adminEmail}
                         </p>
                       </div>
                     </div>

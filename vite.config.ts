@@ -10,12 +10,12 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
 
     server: {
-      host: "0.0.0.0",
+      host: "127.0.0.1",
       proxy: {
         "/api": {
           target:
             env.QROUTE_API_PROXY_TARGET ||
-            `http://127.0.0.1:${env.PORT || "3001"}`,
+            `http://127.0.0.1:${env.PORT || "3000"}`,
           changeOrigin: true,
           configure: (proxy) => {
             // The browser talks to Vite at its own origin; CORS applies only

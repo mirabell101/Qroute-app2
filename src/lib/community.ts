@@ -1,12 +1,31 @@
+
 import { API_BASE_URL } from "@/lib/api";
 import { validateImage } from "@/lib/mapImages";
 import { supabase } from "@/lib/supabase";
 import {
+  buildCommunityPhotoUrl,
+  normalizeCommunityPhotoPaths,
   toPublicCommunityPost,
   type PublicCommunityPostData,
 } from "@/lib/communityPublicData";
+import {
+  validateCommunityReportDraft,
+  type CommunityReportReason,
+  type CommunityReportTarget,
+} from "@/lib/communityReport";
+
+export {
+  COMMUNITY_REPORT_REASONS,
+  validateCommunityReportDraft,
+} from "@/lib/communityReport";
+export type {
+  CommunityReportReason,
+  CommunityReportTarget,
+} from "@/lib/communityReport";
 
 const COMMUNITY_PHOTO_BUCKET = "community-post-photos";
+const PROFILE_PHOTO_BUCKET = "profile-photos";
+const PROFILE_PHOTO_PATH = "profile";
 
 export interface CommunityPoint {
   name: string;
@@ -17,6 +36,7 @@ export interface CommunityPoint {
 export interface CommunityPost {
   id: string;
   author_id?: string;
+  author_is_admin?: boolean;
   author_display_name: string;
   title: string;
   content: string;
@@ -30,6 +50,7 @@ export interface CommunityPost {
   transport_type: string | null;
   photo_paths: string[];
   photos: CommunityPostPhoto[];
+  is_hidden: boolean;
   created_at: string;
   comment_count: number;
   upvotes: number;
@@ -45,9 +66,15 @@ export interface CommunityComment {
   id: string;
   post_id: string;
   author_id?: string;
+  author_is_admin?: boolean;
   author_display_name: string;
   content: string;
   created_at: string;
+}
+
+export interface CommunityAuthorPhotoUrls {
+  profilePhotoUrl: string;
+  googleProfilePhotoUrl: string | null;
 }
 
 interface PublicCommunityData {
@@ -79,18 +106,42 @@ export interface CommunityVoteState {
 export interface CommunityAccess {
   canPublishAndVote: boolean;
   canReceiveRealtime: boolean;
+  isAdmin: boolean;
+}
+
+export interface CommunityReportResult {
+  reportId: number;
+}
+
+/**
+ * Sort Community comments newest-first.
+ *
+ * created_at is the primary ordering field.
+ * id is used as a deterministic tie-breaker when timestamps are identical.
+ */
+export function sortCommunityCommentsNewestFirst(
+  comments: CommunityComment[],
+): CommunityComment[] {
+  return [...comments].sort(
+    (left, right) =>
+      right.created_at.localeCompare(left.created_at) ||
+      right.id.localeCompare(left.id),
+  );
 }
 
 export async function getCommunityAccess(userId: string): Promise<CommunityAccess> {
   const { data, error } = await supabase
     .from("user_roles")
     .select("role")
-    .eq("user_id", userId)
-    .maybeSingle();
+    .eq("user_id", userId);
   if (error) throw new Error(error.message);
+  const roles = (data ?? []).map((row) => row.role);
+  const isAdmin = roles.includes("admin");
+  const canInteract = isAdmin || roles.includes("registered_user");
   return {
-    canPublishAndVote: data?.role === "registered_user",
-    canReceiveRealtime: data?.role === "registered_user" || data?.role === "admin",
+    canPublishAndVote: canInteract,
+    canReceiveRealtime: canInteract,
+    isAdmin,
   };
 }
 
@@ -119,11 +170,20 @@ async function request<T>(path: string, options: RequestInit = {}, authenticated
   return payload as T;
 }
 
-export async function getCommunityPosts(): Promise<CommunityPost[]> {
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-
-  if (!sessionData.session) {
+export async function getCommunityPosts(
+  scope: "feed" | "mine" = "feed",
+  currentUserId: string | null | undefined = undefined,
+): Promise<CommunityPost[]> {
+  if (currentUserId === undefined) {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+    if (sessionError) throw new Error(sessionError.message);
+    currentUserId = sessionData.session
+      ? (sessionData.session.user?.id ?? "verified-session")
+      : null;
+  }
+  if (currentUserId === null) {
+    if (scope === "mine") throw new Error("Please sign in to view your posts.");
     const { data, error } = await supabase.rpc("get_public_community_data", {
       p_post_ids: null,
       p_include_posts: true,
@@ -133,18 +193,30 @@ export async function getCommunityPosts(): Promise<CommunityPost[]> {
     return ((data as PublicCommunityData | null)?.posts ?? []).map(toPublicCommunityPost);
   }
 
-  const result = await request<{ posts: CommunityPost[] }>("/posts", {}, true);
+  const result = await request<{ posts: CommunityPost[] }>(
+    `/posts?scope=${scope}`,
+    {},
+    true,
+  );
   return (result.posts ?? []).map(withPhotoUrls);
 }
 
-export async function getCommunityPost(postId: string): Promise<{
+export async function getCommunityPost(
+  postId: string,
+  currentUserId: string | null | undefined = undefined,
+): Promise<{
   post: CommunityPost;
   comments: CommunityComment[];
 }> {
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-
-  if (!sessionData.session) {
+  if (currentUserId === undefined) {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+    if (sessionError) throw new Error(sessionError.message);
+    currentUserId = sessionData.session
+      ? (sessionData.session.user?.id ?? "verified-session")
+      : null;
+  }
+  if (currentUserId === null) {
     const { data, error } = await supabase.rpc("get_public_community_data", {
       p_post_ids: [postId],
       p_include_posts: true,
@@ -156,7 +228,7 @@ export async function getCommunityPost(postId: string): Promise<{
     if (!post) throw new Error("Post not found.");
     return {
       post: toPublicCommunityPost(post),
-      comments: result?.comments ?? [],
+      comments: sortCommunityCommentsNewestFirst(result?.comments ?? []),
     };
   }
 
@@ -164,22 +236,36 @@ export async function getCommunityPost(postId: string): Promise<{
     post: CommunityPost;
     comments: CommunityComment[];
   }>(`/posts/${encodeURIComponent(postId)}`, {}, true);
-  return { ...result, post: withPhotoUrls(result.post) };
+  return {
+    ...result,
+    post: withPhotoUrls(result.post),
+    comments: sortCommunityCommentsNewestFirst(result.comments ?? []),
+  };
 }
 
-export async function getCommunityComments(postIds: string[]): Promise<CommunityComment[]> {
+export async function getCommunityComments(
+  postIds: string[],
+  currentUserId: string | null | undefined = undefined,
+): Promise<CommunityComment[]> {
   if (!postIds.length) return [];
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error(sessionError.message);
-
-  if (!sessionData.session) {
+  if (currentUserId === undefined) {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+    if (sessionError) throw new Error(sessionError.message);
+    currentUserId = sessionData.session
+      ? (sessionData.session.user?.id ?? "verified-session")
+      : null;
+  }
+  if (currentUserId === null) {
     const { data, error } = await supabase.rpc("get_public_community_data", {
       p_post_ids: postIds,
       p_include_posts: false,
       p_include_comments: true,
     });
     if (error) throw new Error(error.message);
-    return (data as PublicCommunityData | null)?.comments ?? [];
+    return sortCommunityCommentsNewestFirst(
+      (data as PublicCommunityData | null)?.comments ?? [],
+    );
   }
 
   const result = await request<{ comments: CommunityComment[] }>(
@@ -187,7 +273,65 @@ export async function getCommunityComments(postIds: string[]): Promise<Community
     {},
     true,
   );
-  return result.comments ?? [];
+  return sortCommunityCommentsNewestFirst(result.comments ?? []);
+}
+
+export async function getCommunityProfilePhotoUrls(
+  expectedUserId: string | null,
+  authorIds: string[],
+): Promise<Record<string, CommunityAuthorPhotoUrls>> {
+  const { data: sessionData, error: sessionError } =
+    await supabase.auth.getSession();
+  if (sessionError) throw new Error(sessionError.message);
+  if (expectedUserId !== null && (
+    !sessionData.session ||
+    sessionData.session.user.id !== expectedUserId
+  )) {
+    throw new Error("Please sign in to continue.");
+  }
+
+  const userIds = [...new Set(
+    authorIds.map((authorId) => authorId.trim()).filter(Boolean),
+  )];
+  if (!userIds.length) return {};
+
+  const photoResult = await request<{
+    success?: unknown;
+    photos?: unknown;
+  }>("/author-google-photos");
+  if (
+    photoResult.success !== true ||
+    typeof photoResult.photos !== "object" ||
+    photoResult.photos === null ||
+    Array.isArray(photoResult.photos)
+  ) {
+    throw new Error("Community service returned invalid author photos.");
+  }
+
+  const googlePhotoUrls = photoResult.photos as Record<string, unknown>;
+  const urls: Record<string, CommunityAuthorPhotoUrls> = {};
+  const photoStorage = supabase.storage.from(PROFILE_PHOTO_BUCKET);
+  for (const userId of userIds) {
+    const path = `${userId}/${PROFILE_PHOTO_PATH}`;
+    const candidate = googlePhotoUrls[userId];
+    let googleProfilePhotoUrl: string | null = null;
+    if (typeof candidate === "string") {
+      try {
+        const url = new URL(candidate);
+        if (url.protocol === "https:" && url.hostname) {
+          googleProfilePhotoUrl = url.toString();
+        }
+      } catch {
+        googleProfilePhotoUrl = null;
+      }
+    }
+
+    urls[userId] = {
+      profilePhotoUrl: photoStorage.getPublicUrl(path).data.publicUrl,
+      googleProfilePhotoUrl,
+    };
+  }
+  return urls;
 }
 
 export async function getMyCommunityVotes(): Promise<CommunityVote[]> {
@@ -205,6 +349,47 @@ export async function getCommunityVoteStates(postIds: string[]): Promise<Communi
   return result.states ?? [];
 }
 
+export async function reportCommunityTarget(
+  target: CommunityReportTarget,
+  reason: CommunityReportReason,
+  description = "",
+): Promise<CommunityReportResult> {
+  const validationError = validateCommunityReportDraft(reason, description);
+  if (validationError) throw new Error(validationError);
+
+  const isComment = target.kind === "comment" || target.kind === "comment-author";
+  const targetType = target.kind === "post" || target.kind === "comment"
+    ? target.kind
+    : "user";
+  const targetId = isComment ? target.commentId : target.postId;
+  const targetPath = isComment ? "comments" : "posts";
+  const result = await request<{
+    success?: unknown;
+    report?: { id?: unknown };
+  }>(
+    `/${targetPath}/${encodeURIComponent(targetId)}/reports`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        targetType,
+        reason,
+        ...(description.trim() ? { description: description.trim() } : {}),
+      }),
+    },
+    true,
+  );
+
+  if (
+    result.success !== true ||
+    typeof result.report?.id !== "number" ||
+    !Number.isSafeInteger(result.report.id)
+  ) {
+    throw new Error("Community service returned an invalid response.");
+  }
+
+  return { reportId: result.report.id };
+}
+
 export async function createCommunityPost(input: CommunityPostInput): Promise<CommunityPost> {
   const result = await request<{ post: CommunityPost }>(
     "/posts",
@@ -214,14 +399,28 @@ export async function createCommunityPost(input: CommunityPostInput): Promise<Co
   return withPhotoUrls(result.post);
 }
 
-function withPhotoUrls(post: CommunityPost): CommunityPost {
-  const photoPaths = post.photo_paths ?? [];
+export function withPhotoUrls(post: CommunityPost): CommunityPost {
+  const photoPaths = normalizeCommunityPhotoPaths(post.photo_paths);
   return {
     ...post,
     photo_paths: photoPaths,
-    photos: photoPaths.map((path) => ({
+    photos: photoPaths.map((path, index) => ({
       path,
-      url: supabase.storage.from(COMMUNITY_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl,
+      // The community photo endpoint validates the current user's access token
+      // when present, allowing an author to view their own hidden-post photos.
+      url: buildCommunityPhotoUrl(post.id, index),
+    })),
+  };
+}
+
+export function withAdminPhotoUrls(post: CommunityPost): CommunityPost {
+  const photoPaths = normalizeCommunityPhotoPaths(post.photo_paths);
+  return {
+    ...post,
+    photo_paths: photoPaths,
+    photos: photoPaths.map((path, index) => ({
+      path,
+      url: `${API_BASE_URL}/api/admin/posts/${encodeURIComponent(post.id)}/photos/${index}`,
     })),
   };
 }
