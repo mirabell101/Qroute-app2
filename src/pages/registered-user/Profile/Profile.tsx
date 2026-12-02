@@ -357,7 +357,6 @@ function Profile({ currentUserId, isAdmin = false, onLogout }: ProfileProps) {
     <AppSidebar
       currentUserId={currentUserId}
       isAdmin={isAdmin}
-      activeItem={isAdmin ? "Profile" : undefined}
     />
 
     <main className="ml-[64px] min-h-screen bg-[#F5F8FC] px-4 py-6 sm:ml-[72px] sm:px-8 lg:ml-[250px] lg:px-12">

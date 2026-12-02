@@ -28,24 +28,16 @@ const BASE_ITEMS: AppSidebarItem[] = [
   { label: "Community", icon: MessageSquare, path: "/community" },
 ];
 
-const PROFILE_ITEM: AppSidebarItem = {
-  label: "Profile",
-  icon: Settings,
-  path: "/profile",
-  requiresLogin: true,
-};
-
 export type AppSidebarActiveItem =
   | "Recents"
   | "Saved"
   | "Your Contribution"
-  | "Community"
-  | "Profile";
+  | "Community";
 
 export interface AppSidebarProps {
   /** Signed-in user id, or null for visitors. */
   currentUserId: string | null;
-  /** Admins get the Profile item and the Manage Site button on every page. */
+  /** Admins get the Manage Site button on every page. */
   isAdmin?: boolean;
   activeItem?: AppSidebarActiveItem;
   /** Overrides the default logo destination (e.g. refresh on map pages). */
@@ -69,7 +61,7 @@ export default function AppSidebar({
 }: AppSidebarProps) {
   const navigate = useNavigate();
 
-  const items = isAdmin ? [...BASE_ITEMS, PROFILE_ITEM] : BASE_ITEMS;
+  const items = BASE_ITEMS;
 
   const homePath = !currentUserId ? "/" : isAdmin ? "/admin/base" : "/home";
 
