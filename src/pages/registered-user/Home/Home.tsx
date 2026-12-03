@@ -4,13 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   Bell,
-  Car,
-  Home as HomeIcon,
-  MapPin,
-  MessageSquare,
 } from "lucide-react";
-
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import {
   TransitMapCanvas,
@@ -24,23 +18,18 @@ import ProfileDropdown from "@/components/account/profiledropdown";
 import { parseSavedMapSelection } from "@/lib/routeMap";
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
+import { AppSidebar } from "@/components/sidebar";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
-
-const navItems = [
-  { label: "Recents", icon: HomeIcon },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-];
 
 interface HomeProps {
   currentUserId: string | null;
+  isAdmin?: boolean;
   onLogout: () => Promise<void>;
 }
 
 export default function Home({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: HomeProps) {
   const map = useTransitMap(currentUserId);
@@ -118,7 +107,7 @@ export default function Home({
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-white">
+    <main className="relative h-screen w-full overflow-hidden bg-white">
       {/* MAP */}
       <TransitMapCanvas map={map} />
 
@@ -126,32 +115,28 @@ export default function Home({
       <TransitMapStatus
         map={map}
         terminalStatusClassName="
-          absolute bottom-5 left-[230px] z-[3000]
+          absolute bottom-5 left-[76px] z-[3000]
           max-w-sm rounded-xl bg-white px-4 py-3
           text-sm shadow-lg
-          sm:left-[240px] md:left-[250px]
+          sm:left-[84px] lg:left-[274px]
         "
       />
 
       {/* SHARED SIDEBAR */}
-      <MapSidebar
-        logo={
-          <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-            className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-          />
-        }
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
         onLogoClick={handleGoHome}
-        onItemClick={handleNavigation}
       />
 
       {/* INDEPENDENT HOME HEADER */}
-      <header className="fixed top-0 left-[250px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-4 border-b px-6 py-4 shadow-sm">
+      <header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center gap-2 border-b px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
 
         {/* SEARCH */}
-        <TransitMapSearch map={map} />
+        <TransitMapSearch
+          map={map}
+          className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
+        />
 
         {/* VEHICLE FILTERS */}
         <VehicleFilterBar
@@ -163,7 +148,7 @@ export default function Home({
         />
 
         {/* NOTIFICATION + PROFILE */}
-        <div className="relative ml-0 flex h-[55px] shrink-0 items-center gap-3">
+        <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-3">
           <button
             type="button"
             onClick={() => handleNavigation("Notifications")}
@@ -190,12 +175,12 @@ export default function Home({
       <TransitMapPanel
         map={map}
         className="
-          absolute left-[230px] top-[110px] z-[1500]
+          absolute left-[76px] top-[110px] z-[1500]
           max-h-[calc(100vh-130px)]
-          w-[min(360px,calc(100vw-245px))]
+          w-[min(360px,calc(100vw-90px))] lg:w-[min(400px,calc(100vw-300px))]
           overflow-y-auto rounded-xl bg-white p-4
           shadow-lg
-          sm:left-[240px] md:left-[250px] lg:left-[300px]
+          sm:left-[84px] lg:left-[274px]
         "
         renderRouteActions={(route) =>
           currentUserId && route.created_by === currentUserId ? (

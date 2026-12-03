@@ -6,3 +6,5 @@ export { default as SidebarNav } from "./SidebarNav";
 export type { SidebarNavProps, SidebarNavigationItem } from "./SidebarNav";
 export { default as SidebarNavItem } from "./SidebarNavItem";
 export type { SidebarNavItemProps } from "./SidebarNavItem";
+export { default as AppSidebar } from "./AppSidebar";
+export type { AppSidebarProps, AppSidebarActiveItem } from "./AppSidebar";

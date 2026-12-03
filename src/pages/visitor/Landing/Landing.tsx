@@ -3,13 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   Bell,
-  Car,
-  Home,
-  MapPin,
-  MessageSquare,
 } from "lucide-react";
-
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import {
   TransitMapCanvas,
@@ -24,19 +18,8 @@ import { useAccountProfile } from "@/components/account/accountProfileStore";
 import { parseSavedMapSelection } from "@/lib/routeMap";
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
+import { AppSidebar } from "@/components/sidebar";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
-
-// ==================================================
-// NAVIGATION
-// ==================================================
-
-const navItems = [
-  { label: "Recents", icon: Home },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-];
 
 // ==================================================
 // LANDING
@@ -142,7 +125,7 @@ map.handleSavedItemSelect(savedSelection);
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-white">
+    <main className="relative h-screen w-full overflow-hidden bg-white">
       {/* MAP */}
       <TransitMapCanvas map={map} />
 
@@ -150,50 +133,27 @@ map.handleSavedItemSelect(savedSelection);
       <TransitMapStatus
         map={map}
         terminalStatusClassName="
-          absolute bottom-5 left-[230px] z-[3000]
+          absolute bottom-5 left-[76px] z-[3000]
           max-w-sm rounded-xl bg-white px-4 py-3
           text-sm shadow-lg
-          sm:left-[240px] md:left-[250px]
+          sm:left-[84px] lg:left-[274px]
         "
       />
 
       {/* SHARED SIDEBAR */}
-      <MapSidebar
-        logo={
-          <img
-  src={qrouteWhiteLogo}
-  alt="Qroute"
-  className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-/>
-        }
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
         logoTitle="Refresh"
         onLogoClick={refreshPage}
-        onItemClick={handleClick}
-        footer={
-          !currentUserId ? (
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = "/login";
-              }}
-              className="
-                flex h-[40px] w-full mx-auto
-                items-center justify-center rounded-xl px-1
-                bg-[#d9dee3] text-xs font-semibold text-[#0f2a47] lg:w-[160px] lg:text-sm
-                transition-all duration-200
-                hover:-translate-y-0.5 hover:bg-white
-              "
-            >
-              Sign In
-            </button>
-          ) : undefined
-        }
+        onRequireLogin={() => setShowLoginPrompt(true)}
       />
 
       {/* INDEPENDENT HOME HEADER */}
-<header className="fixed top-0 left-[250px] right-0 z-[3000] flex min-h-[104px] w-auto items-center justify-between gap-4 px-6 py-4 shadow-sm">
-  <TransitMapSearch map={map} />
+<header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center gap-2 px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
+  <TransitMapSearch
+          map={map}
+          className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
+        />
 
   <VehicleFilterBar
     transportTypes={map.transportTypes}
@@ -203,7 +163,7 @@ map.handleSavedItemSelect(savedSelection);
     disabled={map.transportTypesLoading}
   />
 
-  <div className="relative ml-0 flex h-[55px] shrink-0 items-center gap-3">
+  <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-3">
   {/* NOTIFICATION */}
   <button
     type="button"
@@ -295,9 +255,9 @@ map.handleSavedItemSelect(savedSelection);
       <TransitMapPanel
         map={map}
         className="
-          absolute left-[230px] top-[110px] z-[1500]
+          absolute left-[76px] top-[110px] z-[1500] sm:left-[84px] lg:left-[274px]
           max-h-[calc(100vh-130px)]
-          w-[min(360px,calc(100vw-245px))]
+          w-[min(360px,calc(100vw-90px))] lg:w-[min(400px,calc(100vw-300px))]
           overflow-y-auto rounded-xl bg-white p-4
           shadow-lg
         "

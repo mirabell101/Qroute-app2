@@ -1,4 +1,5 @@
 
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -14,6 +15,7 @@ import { getLegacyProfilePhotoFile } from "@/lib/legacyAccountPhoto";
 
 interface ProfileProps {
   currentUserId: string;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
@@ -346,24 +348,20 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
   // PROFILE PAGE
   // ============================================================
 
-  // ============================================================
-  // PROFILE PAGE
-  // ============================================================
-
   return (
     <main className="min-h-screen bg-[#F5F8FC] px-4 py-6 sm:px-8 lg:px-12">
       <div className="mx-auto max-w-5xl">
 
 {/* TOP NAVIGATION */}
-<div className="fixed left-[80px] top-[64px] z-20 flex items-center justify-start">
+<div className="fixed left-[80px] top-[64px] z-20">
   <button
     type="button"
     onClick={() => {
       window.location.href = "/home";
     }}
-className="inline-flex items-center gap-2 rounded-lg px-3 py-2 -ml-4 text-sm font-medium text-[#12395A] transition hover:bg-white"
+className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
   >
-    <span className="text-lg">←</span>
+    <ArrowLeft size={18} />
     Back to Home
   </button>
 </div>

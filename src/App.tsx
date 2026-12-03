@@ -763,11 +763,11 @@ function App() {
             {/* =================================================
             REGISTERED-USER ROUTES
         ================================================== */}
-            <Route path="/home" element={googleOAuthSessionPendingVerification ? (<LoadingScreen />) : homeRouteMode === "loading" ? (<LoadingScreen />) : homeRouteMode === "visitor" ? (<Landing currentUserId={currentUserId} onLogout={handleLogout}/>) : !authenticatedIdentity ? (<Navigate to="/login" replace/>) : !currentUserRole ? (roleLoading ? (<LoadingScreen />) : (<RoleVerificationError />)) : currentUserHomeRedirectPath ? (<Navigate to={currentUserHomeRedirectPath} replace/>) : (protectedPage((userId) => (<Home currentUserId={userId} onLogout={handleLogout}/>)))}/>
-            <Route path="/saved" element={protectedPage((userId) => (<Saved currentUserId={userId} onLogout={handleLogout}/>))}/>
-            <Route path="/recents" element={googleOAuthSessionPendingVerification || authLoading ? (<LoadingScreen />) : (<RecentSearches key={sessionProviderKey} currentUserId={currentUserId} onLogout={handleLogout}/>)}/>
-            <Route path="/contribution" element={protectedPage((userId) => (<Contribution currentUserId={userId} onLogout={handleLogout}/>))}/>
-            <Route path="/profile" element={protectedPage((userId) => (<Profile currentUserId={userId} onLogout={handleLogout}/>))}/>
+            <Route path="/home" element={googleOAuthSessionPendingVerification ? (<LoadingScreen />) : homeRouteMode === "loading" ? (<LoadingScreen />) : homeRouteMode === "visitor" ? (<Landing currentUserId={currentUserId} onLogout={handleLogout}/>) : !authenticatedIdentity ? (<Navigate to="/login" replace/>) : !currentUserRole ? (roleLoading ? (<LoadingScreen />) : (<RoleVerificationError />)) : currentUserHomeRedirectPath ? (<Navigate to={currentUserHomeRedirectPath} replace/>) : (protectedPage((userId) => (<Home currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>)))}/>
+            <Route path="/saved" element={protectedPage((userId) => (<Saved currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
+            <Route path="/recents" element={googleOAuthSessionPendingVerification || authLoading ? (<LoadingScreen />) : (<RecentSearches key={sessionProviderKey} currentUserId={currentUserId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>)}/>
+            <Route path="/contribution" element={protectedPage((userId) => (<Contribution currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
+            <Route path="/profile" element={protectedPage((userId) => (<Profile currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
             <Route path="/points-badges" element={protectedPage(() => (<PointsBadges />))}/>
             {/* =================================================
             GOOGLE DISPLAY NAME COMPLETION
@@ -777,7 +777,7 @@ function App() {
             COMMUNITY
             Visitors may view the community.
         ================================================== */}
-            <Route path="/community" element={<Community currentUserId={currentUserId} onLogout={handleLogout}/>}/>
+            <Route path="/community" element={<Community currentUserId={currentUserId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>}/>
             {/* =================================================
             AUTHENTICATION CALLBACK
         ================================================== */}

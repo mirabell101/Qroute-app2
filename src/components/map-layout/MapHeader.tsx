@@ -19,7 +19,7 @@ export default function MapHeader({
       description={
         description ?? "Find routes, stops, and terminals around you."
       }
-      className="left-[250px] right-0 w-auto"
+      className="left-[64px] right-0 w-auto sm:left-[72px] lg:left-[250px]"
     >
       {children}
     </PageHeader>

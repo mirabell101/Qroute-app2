@@ -1,34 +1,22 @@
 
 import { useState } from "react";
 import {
-  Car,
-  Home as HomeIcon,
-  MapPin,
-  MessageSquare,
   Bell,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import MapSidebar from "@/components/map-layout/MapSidebar";
 import MapHeader from "@/components/map-layout/MapHeader";
-
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
+import { AppSidebar } from "@/components/sidebar";
 
 import type { RecentSearchKind } from "@/lib/recentSearches";
 import { useRecentSearches } from "@/components/recent-searches/recentSearchesStore";
 import ProfileDropdown from "@/components/account/profiledropdown";
 
 interface RecentSearchesProps {
+  isAdmin?: boolean;
   currentUserId: string | null;
   onLogout: () => Promise<void>;
 }
-
-const navItems = [
-  { label: "Recents", icon: HomeIcon },
-  { label: "Saved", icon: MapPin },
-  { label: "Your Contribution", icon: Car },
-  { label: "Community", icon: MessageSquare },
-];
 
 const getKindLabel = (kind: RecentSearchKind): string =>
   kind === "route" ? "Route" : kind === "stop" ? "Stop" : "Terminal";
@@ -41,6 +29,7 @@ const formatSearchedAt = (searchedAt: number): string =>
 
 export default function RecentSearches({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: RecentSearchesProps) {
   const navigate = useNavigate();
@@ -51,38 +40,6 @@ export default function RecentSearches({
     useRecentSearches();
 
   const mapPath = currentUserId ? "/home" : "/";
-
-  // SIDEBAR NAVIGATION
-  const handleNavigation = (label: string) => {
-    switch (label) {
-      case "Recents":
-        navigate("/recents");
-        break;
-
-      case "Saved":
-        if (currentUserId) {
-          navigate("/saved");
-        } else {
-          setShowLoginPrompt(true);
-        }
-        break;
-
-      case "Your Contribution":
-        if (currentUserId) {
-          navigate("/contribution");
-        } else {
-          setShowLoginPrompt(true);
-        }
-        break;
-
-      case "Community":
-        navigate("/community");
-        break;
-
-      default:
-        break;
-    }
-  };
 
   const handleSelect = (item: (typeof items)[number]) => {
     navigate(mapPath, {
@@ -114,19 +71,12 @@ export default function RecentSearches({
   return (
     <div className="min-h-screen bg-[#f7f7f7]">
       {/* SIDEBAR */}
-      <MapSidebar
-        logo={
-          <img
-            src={qrouteWhiteLogo}
-            alt="Qroute"
-            className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-          />
-        }
-        logoTitle="Home"
-        onLogoClick={() => navigate(mapPath)}
-        items={navItems}
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
         activeItem="Recents"
-        onItemClick={handleNavigation}
+        onLogoClick={() => navigate(mapPath)}
+        onRequireLogin={() => setShowLoginPrompt(true)}
       />
 
       {/* HEADER */}
@@ -152,7 +102,7 @@ export default function RecentSearches({
       </MapHeader>
 
       {/* MAIN CONTENT */}
-      <main className="min-h-screen pl-[270px] pr-6 pt-[115px] pb-10 sm:pr-8">
+      <main className="min-h-screen pl-[84px] pr-4 pt-[115px] pb-10 sm:pl-[92px] sm:pr-8 lg:pl-[270px]">
         <div className="mx-auto max-w-5xl">
           <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
