@@ -1,11 +1,6 @@
 
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
-import AccountAvatar from "@/components/account/AccountAvatar";
-import { useAccountProfile } from "@/components/account/accountProfileStore";
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import ProfileDropdown from "@/components/account/profiledropdown";
 
 import {
   TransitMapCanvas,
@@ -16,7 +11,6 @@ import {
 } from "@/components/transit-map";
 
 import { AppSidebar } from "@/components/sidebar";
-import MapHeader from "@/components/map-layout/MapHeader";
 import VehicleFilterBar from "@/components/map-layout/VehicleFilterBar";
 
 interface BaseProps {
@@ -32,42 +26,10 @@ export default function Base({
   currentUserId,
   onLogout,
 }: BaseProps) {
-  const navigate = useNavigate();
-
-  const { account, userId: profileUserId } = useAccountProfile();
-
-  const profileAccount =
-    profileUserId === currentUserId ? account : null;
-
   const map = useTransitMap(currentUserId);
-
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-
-  const navigateTo = (label: string) => {
-    const destination = getAdminNavigationDestination(label);
-
-    if (destination) {
-      navigate(destination);
-    }
-  };
 
   const refreshPage = () => {
     window.location.reload();
-  };
-
-  const handleLogout = async () => {
-    if (loggingOut) return;
-
-    setLoggingOut(true);
-
-    try {
-      await onLogout();
-      window.location.href = "/";
-    } catch (error) {
-      console.error("Logout failed:", error);
-      setLoggingOut(false);
-    }
   };
 
   return (
@@ -94,15 +56,16 @@ export default function Base({
         onLogoClick={refreshPage}
       />
 
-      {/* SHARED HEADER */}
-      <MapHeader>
+      {/* INDEPENDENT HEADER (same look as the user Home page) */}
+      <header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center gap-2 border-b px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
+
         {/* SEARCH */}
         <TransitMapSearch
           map={map}
           className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
         />
 
-        {/* VEHICLE FILTERS: DISABLED FOR ADMIN */}
+        {/* VEHICLE FILTERS */}
         <VehicleFilterBar
           transportTypes={map.transportTypes}
           activeVehicleTypeId={map.activeTransportTypeId}
@@ -112,92 +75,24 @@ export default function Base({
         />
 
         {/* ADMIN NOTIFICATION + PROFILE */}
-        <div className="relative ml-[300px] flex h-[55px] items-center gap-[20px]">
-          <AdminNotificationBell adminUserId={currentUserId} />
-
-          {/* PROFILE AVATAR */}
-          <button
-            type="button"
-            onClick={() =>
-              setShowProfileMenu((previous) => !previous)
-            }
-            title="Profile"
-            aria-label="Open account menu"
-            aria-expanded={showProfileMenu}
+        <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-3">
+          <AdminNotificationBell
+            adminUserId={currentUserId}
             className="
-              group flex h-[45px] w-[45px] items-center justify-center
-              overflow-hidden rounded-full bg-white
-              shadow-[0_2px_8px_rgba(0,0,0,0.15)]
+              group relative flex h-[45px] w-[45px] items-center justify-center
+              rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
               transition-all duration-200
               hover:scale-105 hover:bg-gray-100
               hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
             "
-          >
-            <AccountAvatar
-              key={currentUserId}
-              account={profileAccount}
-              className="h-full w-full"
-              iconSize={21}
-            />
-          </button>
+          />
 
-          {/* PROFILE DROPDOWN */}
-          {showProfileMenu && (
-            <div
-              className="
-                absolute right-0 top-[58px] z-[4000]
-                w-[150px] rounded-xl bg-white p-2
-                shadow-[0_4px_15px_rgba(0,0,0,0.18)]
-              "
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfileMenu(false);
-                  navigateTo("Profile");
-                }}
-                className="
-                  w-full rounded-lg px-3 py-2 text-left
-                  text-[13px] font-medium text-gray-700
-                  transition-colors hover:bg-gray-100
-                "
-              >
-                Account
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfileMenu(false);
-                  window.location.href = "/points-badges";
-                }}
-                className="
-                  mt-1 flex w-full items-center gap-2
-                  rounded-lg px-3 py-2 text-left
-                  text-[13px] font-medium text-gray-700
-                  transition-colors hover:bg-gray-100
-                "
-              >
-                Badges
-              </button>
-
-              <button
-                type="button"
-                disabled={loggingOut}
-                onClick={() => void handleLogout()}
-                className="
-                  mt-1 w-full rounded-lg px-3 py-2 text-left
-                  text-[13px] font-medium text-gray-700
-                  transition-colors hover:bg-gray-100
-                  disabled:cursor-not-allowed disabled:opacity-50
-                "
-              >
-                {loggingOut ? "Logging out..." : "Log Out"}
-              </button>
-            </div>
-          )}
+          <ProfileDropdown
+            currentUserId={currentUserId}
+            onLogout={onLogout}
+          />
         </div>
-      </MapHeader>
+      </header>
 
       {/* PLACE DETAILS + ACTIVE ROUTE + FARES */}
       <TransitMapPanel
