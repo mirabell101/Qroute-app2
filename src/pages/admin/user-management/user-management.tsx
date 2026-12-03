@@ -7,7 +7,6 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 
@@ -33,18 +32,11 @@ import {
   subscribeSessionState,
 } from "@/lib/sessionCoordinator";
 
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import AdminSidebar from "@/components/admin/AdminSidebar";
 
 import {
-  LayoutDashboard,
-  Route as RouteIcon,
-  Receipt,
-  FileText,
-  Flag,
   Users,
-  Settings,
   Search,
-  MapPinned,
   Menu,
   X,
   ChevronDown,
@@ -55,7 +47,6 @@ import {
   Ban as BanIcon,
   ShieldCheck,
   Shield,
-  LogOut,
   Clock,
   History,
   LockKeyhole,
@@ -77,16 +68,6 @@ type UserAvatarProps = {
   displayName: string;
   size?: "table" | "details";
 };
-
-const navigationItems = [
-  { label: "Dashboard", icon: LayoutDashboard },
-  { label: "Route Management", icon: RouteIcon },
-  { label: "Fare Management", icon: Receipt },
-  { label: "Post Management", icon: FileText },
-  { label: "Reports", icon: Flag },
-  { label: "User Management", icon: Users },
-  { label: "Settings", icon: Settings },
-];
 
 const FILTER_OPTIONS: {
   label: string;
@@ -1405,134 +1386,14 @@ export default function UserManagement() {
       )}
 
       {/* Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col bg-[#102E4D] text-white transition-transform duration-200 md:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="flex h-[105px] items-center border-b border-white/10 px-7">
-          <div>
-            <img
-              src={qrouteWhiteLogo}
-              alt="QRoute Logo"
-              className="h-auto w-[150px] object-contain"
-            />
-
-            <p className="mt-0.5 text-xs tracking-wide text-blue-200">
-              ADMINISTRATION
-            </p>
-          </div>
-        </div>
-
-        <div className="px-5 pt-8">
-          <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
-            Main Menu
-          </p>
-
-          <nav className="space-y-1.5">
-            {navigationItems.map((item) => {
-              const Icon = item.icon;
-              const active = item.label === "User Management";
-              const destination =
-                getAdminNavigationDestination(item.label);
-
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  disabled={!destination}
-                  title={
-                    destination
-                      ? undefined
-                      : `${item.label} is unavailable in the current system.`
-                  }
-                  onClick={() => {
-                    setSidebarOpen(false);
-
-                    if (destination) {
-                      navigate(destination);
-                    }
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
-                    active
-                      ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
-                      : destination
-                        ? "text-slate-200 hover:bg-white/10 hover:text-white"
-                        : "cursor-not-allowed text-slate-400"
-                  }`}
-                >
-                  <Icon size={19} strokeWidth={1.8} />
-
-                  <span>{item.label}</span>
-
-                  {!destination && (
-                    <span className="ml-auto text-[10px]">
-                      Unavailable
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="mt-auto p-5">
-          <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-200 text-[#102E4D]">
-                <Users size={20} />
-              </div>
-
-              <div>
-                <p className="text-sm font-semibold">
-                  Admin Panel
-                </p>
-
-                <p className="text-xs text-slate-300">
-                  System management
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const destination =
-                getAdminNavigationDestination(
-                  "Preview of the System",
-                );
-
-              if (destination) {
-                navigate(destination);
-              }
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
-          >
-            <MapPinned size={17} />
-            Preview of the System
-          </button>
-
-          {logoutError && (
-            <p
-              role="alert"
-              className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-            >
-              {logoutError}
-            </p>
-          )}
-
-          <button
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => void handleLogout()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <LogOut size={17} />
-            {isLoggingOut ? "Signing Out..." : "Sign Out"}
-          </button>
-        </div>
-      </aside>
+      <AdminSidebar
+        activeLabel="User Management"
+        open={sidebarOpen}
+        onNavigate={() => setSidebarOpen(false)}
+        onLogout={() => void handleLogout()}
+        isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
+      />
 
       {/* Main content */}
       <main className="min-h-screen md:ml-[250px]">
