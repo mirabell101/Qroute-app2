@@ -20,6 +20,11 @@ import {
 } from "../admin.ts";
 
 import {
+  getAdminAuditLogsPage,
+  type AdminAuditPageSize,
+} from "../adminAudit.ts";
+
+import {
   getAdminUnreadNotificationCount,
   listAdminNotifications,
   markAdminNotificationRead,
@@ -187,6 +192,117 @@ router.get(
       });
     } catch (error: unknown) {
       sendAdminError(res, error);
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Audit logs (paginated activity history)
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/audit-logs",
+  async (req: Request, res: Response) => {
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    const rawPage = req.query.page;
+    const page =
+      rawPage === undefined
+        ? 1
+        : parsePositiveIntegerQuery(rawPage);
+
+    if (page === null) {
+      res.status(400).json({
+        success: false,
+        message: "Page must be a positive integer.",
+      });
+      return;
+    }
+
+    const rawPageSize = req.query.pageSize;
+    const pageSize =
+      rawPageSize === undefined
+        ? 25
+        : parsePositiveIntegerQuery(rawPageSize);
+
+    if (
+      pageSize === null ||
+      !isAdminUserPageSize(pageSize)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Page size must be 10, 25, 50, or 100.",
+      });
+      return;
+    }
+
+    const rawSearch = req.query.search;
+
+    if (
+      rawSearch !== undefined &&
+      typeof rawSearch !== "string"
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Search must be a single text value.",
+      });
+      return;
+    }
+
+    const search =
+      typeof rawSearch === "string" ? rawSearch.trim() : "";
+
+    if (search.length > 100) {
+      res.status(400).json({
+        success: false,
+        message: "Search text cannot exceed 100 characters.",
+      });
+      return;
+    }
+
+    const rawCategory = req.query.category;
+
+    if (
+      rawCategory !== undefined &&
+      typeof rawCategory !== "string"
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Category must be a single text value.",
+      });
+      return;
+    }
+
+    const category =
+      typeof rawCategory === "string" && rawCategory.trim()
+        ? rawCategory.trim()
+        : "all";
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const auditPage = await getAdminAuditLogsPage(
+        getSupabaseAdminClient(),
+        {
+          page,
+          pageSize: pageSize as AdminAuditPageSize,
+          search,
+          category,
+        },
+      );
+
+      res.json({
+        success: true,
+        ...auditPage,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load admin audit logs.",
+      );
     }
   },
 );
@@ -641,6 +757,65 @@ router.post(
 
     if (!context) return;
 
+    if (userId === context.adminUserId) {
+      res.status(403).json({
+        success: false,
+        message: "You cannot modify your own moderation status.",
+      });
+      return;
+    }
+
+    const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+    const requiresReason =
+      action === "mute" ||
+      action === "ban_temporary" ||
+      action === "ban_permanent";
+
+    if (requiresReason && !trimmedReason) {
+      res.status(400).json({
+        success: false,
+        message: "A reason is required for this restriction.",
+      });
+      return;
+    }
+
+    const minDurationSeconds = 60;
+    const maxDurationSeconds = 365 * 24 * 60 * 60;
+
+    if (action === "ban_temporary") {
+      if (
+        durationSeconds === null ||
+        durationSeconds < minDurationSeconds ||
+        durationSeconds > maxDurationSeconds
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "A temporary ban duration must be between 60 seconds and 365 days.",
+        });
+        return;
+      }
+    } else if (action === "mute") {
+      if (
+        durationSeconds !== null &&
+        (durationSeconds < minDurationSeconds ||
+          durationSeconds > maxDurationSeconds)
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "A temporary mute duration must be between 60 seconds and 365 days.",
+        });
+        return;
+      }
+    } else if (durationSeconds !== null) {
+      res.status(400).json({
+        success: false,
+        message: "This moderation action must not include a duration.",
+      });
+      return;
+    }
+
     try {
       const restriction = await applyAdminUserRestriction(
         getSupabaseAdminClient(),
@@ -648,7 +823,7 @@ router.post(
         userId,
         action,
         durationSeconds,
-        reason,
+        trimmedReason || null,
       );
 
       res.json({

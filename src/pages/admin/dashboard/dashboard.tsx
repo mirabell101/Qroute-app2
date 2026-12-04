@@ -25,7 +25,6 @@ import {
   Flag,
   Users,
   Settings,
-  Clock,
   MapPinned,
   Menu,
   LogOut,
@@ -35,6 +34,7 @@ import {
   EyeOff,
   Eye,
   Activity,
+  ArrowUpRight,
 } from "lucide-react";
 
 import type { LucideIcon } from "lucide-react";
@@ -607,10 +607,15 @@ export default function Dashboard() {
                   </p>
                 </div>
 
-                <Clock
-                  size={19}
-                  className="text-slate-400"
-                />
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/activity")}
+                  aria-label="View all activity and audit logs"
+                  title="View all activity and audit logs"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-[#102E4D] hover:bg-slate-50 hover:text-[#102E4D]"
+                >
+                  <ArrowUpRight size={18} />
+                </button>
               </div>
 
               <div className="px-5 py-5 sm:px-6">

@@ -6,6 +6,10 @@ import {
   getSupabaseClient,
   getSupabaseAdminClient,
 } from "../../supabaseClient.ts";
+import {
+  formatBanMessage,
+  getEffectiveUserModerationStatus,
+} from "../../moderationStatus.ts";
 
 const router = Router();
 
@@ -233,6 +237,22 @@ router.post("/", async (req, res) => {
       });
     }
 
+    // Banned accounts must not sign in while their ban is active.
+    const moderation = await getEffectiveUserModerationStatus(
+      adminSupabase,
+      account.user_id,
+    );
+
+    if (moderation.isBanned) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_BANNED",
+        isPermanentBan: moderation.isPermanentBan,
+        banExpiresAt: moderation.banExpiresAt,
+        message: formatBanMessage(moderation),
+      });
+    }
+
     // Authenticate using the resolved email and submitted password.
     const supabase = getSupabaseClient();
 
@@ -241,6 +261,14 @@ router.post("/", async (req, res) => {
         email: account.email,
         password,
       });
+
+    if (error?.code === "user_banned") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_BANNED",
+        message: "Your account is currently banned.",
+      });
+    }
 
     // Preserve existing email-verification behavior.
     // An unverified email is not treated as an incorrect password.

@@ -126,6 +126,14 @@ function sendDatabaseError(
     return;
   }
 
+  if (error.code === "42501") {
+    res.status(403).json({
+      success: false,
+      message: "You do not have permission to perform this Community action.",
+    });
+    return;
+  }
+
   console.error("[community] Database request failed:", error.message);
 
   res.status(500).json({

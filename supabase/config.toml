@@ -1,2 +1,5 @@
 [functions.cleanup-unverified-users]
 verify_jwt = false
+
+[functions.expire-user-moderation]
+verify_jwt = false

@@ -59,6 +59,7 @@ import PostManagement from "./pages/admin/post-management/post-management";
 import Reports from "./pages/admin/reports/reports";
 import UserManagement from "./pages/admin/user-management/user-management";
 import Notifications from "./pages/admin/notifications/notifications";
+import AdminActivity from "./pages/admin/activity/activity";
 import Settings from "./pages/admin/settings/settings";
 // ============================================================
 // IMPORTANT ROUTER OWNERSHIP
@@ -805,6 +806,7 @@ function App() {
             <Route path="/admin/post-management" element={adminPage(() => (<PostManagement />))}/>
             <Route path="/admin/reports" element={adminPage(() => (<Reports />))}/>
             <Route path="/admin/notifications" element={adminPage(() => (<Notifications />))}/>
+            <Route path="/admin/activity" element={adminPage(() => (<AdminActivity />))}/>
             <Route path="/admin/users" element={adminPage(() => (<UserManagement />))}/>
             <Route path="/admin/settings" element={adminPage(() => (<Settings />))}/>
             {/* =================================================

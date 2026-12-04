@@ -420,7 +420,8 @@ export async function getAdminRoutes(
       )
     `,
     )
-    .order("name", { ascending: true })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .order("stop_order", {
       ascending: true,
       referencedTable: "route_stops",

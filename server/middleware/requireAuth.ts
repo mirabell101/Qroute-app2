@@ -2,8 +2,13 @@
 import type { RequestHandler } from "express";
 
 import {
+  getSupabaseAdminClient,
   getSupabaseClientForAccessToken,
 } from "../supabaseClient.ts";
+import {
+  formatBanMessage,
+  getEffectiveUserModerationStatus,
+} from "../moderationStatus.ts";
 
 const requireAuth: RequestHandler = async (
   req,
@@ -48,6 +53,23 @@ const requireAuth: RequestHandler = async (
       });
 
       return;
+    }
+
+    if (process.env.SUPABASE_SECRET_KEY) {
+      const moderation = await getEffectiveUserModerationStatus(
+        getSupabaseAdminClient(),
+        user.id,
+      );
+
+      if (moderation.isBanned) {
+        res.status(403).json({
+          success: false,
+          code: "ACCOUNT_BANNED",
+          message: formatBanMessage(moderation),
+        });
+
+        return;
+      }
     }
 
     /**

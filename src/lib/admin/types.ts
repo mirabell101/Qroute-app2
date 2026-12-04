@@ -346,3 +346,37 @@ export interface AdminNotificationList {
   notifications: AdminNotificationRecord[];
   unreadCount: number;
 }
+
+/* -------------------------------------------------------------------------- */
+/*                                 AUDIT LOGS                                 */
+/* -------------------------------------------------------------------------- */
+
+export type AdminAuditPageSize = 10 | 25 | 50 | 100;
+
+export interface AdminAuditCategoryOption {
+  key: string;
+  name: string;
+}
+
+export interface AdminAuditLogDetailRecord extends AdminRecentActivityItem {
+  categoryKey: string;
+  adminUserId: string;
+  targetId: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface AdminAuditLogsPageRequest {
+  page?: number;
+  pageSize?: AdminAuditPageSize;
+  search?: string;
+  category?: string;
+}
+
+export interface AdminAuditLogsPage {
+  logs: AdminAuditLogDetailRecord[];
+  totalCount: number;
+  page: number;
+  pageSize: AdminAuditPageSize;
+  totalPages: number;
+  categories: AdminAuditCategoryOption[];
+}

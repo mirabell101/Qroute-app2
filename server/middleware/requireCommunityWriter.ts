@@ -1,5 +1,13 @@
 import type { RequestHandler } from "express";
-import { getSupabaseClientForAccessToken } from "../supabaseClient.ts";
+import {
+  getSupabaseAdminClient,
+  getSupabaseClientForAccessToken,
+} from "../supabaseClient.ts";
+import {
+  formatBanMessage,
+  formatMuteMessage,
+  getEffectiveUserModerationStatus,
+} from "../moderationStatus.ts";
 
 const requireCommunityWriter: RequestHandler = async (_req, res, next) => {
   const user = res.locals.user as { id: string } | undefined;
@@ -42,6 +50,31 @@ const requireCommunityWriter: RequestHandler = async (_req, res, next) => {
         message: "A Registered User or Admin account is required.",
       });
       return;
+    }
+
+    if (process.env.SUPABASE_SECRET_KEY) {
+      const moderation = await getEffectiveUserModerationStatus(
+        getSupabaseAdminClient(),
+        user.id,
+      );
+
+      if (moderation.isBanned) {
+        res.status(403).json({
+          success: false,
+          code: "ACCOUNT_BANNED",
+          message: formatBanMessage(moderation),
+        });
+        return;
+      }
+
+      if (moderation.isMuted) {
+        res.status(403).json({
+          success: false,
+          code: "ACCOUNT_MUTED",
+          message: formatMuteMessage(moderation),
+        });
+        return;
+      }
     }
 
     res.locals.communitySupabase = supabase;

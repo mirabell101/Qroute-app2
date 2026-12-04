@@ -17,6 +17,7 @@ const adminNavigationDestinations: Record<string, string | null> = {
   Community: "/community",
   Profile: "/profile",
   Notifications: "/admin/notifications",
+  "Activity & Audit Logs": "/admin/activity",
 
   "Map filters": null,
 };
