@@ -107,17 +107,15 @@ export default function RecentSearches({
           <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-2xl font-bold text-gray-900">
-                Your Recent Searches
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                Reopen routes, stops, and terminals you recently selected.
               </p>
 
               <p className="mt-2 text-sm text-gray-500">
                 {currentUserId
-                  ? "Showing up to 25 recent searches. Your search history is kept for 30 days only and saved to your account."
-                  : "Showing up to 25 recent searches. Your search history is kept for 30 days only. Clearing your browser or website data will permanently remove your search history."}
+                  ? ""
+                  : ""}
               </p>
             </div>
 

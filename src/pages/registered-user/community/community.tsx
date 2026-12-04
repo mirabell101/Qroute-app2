@@ -171,6 +171,7 @@ export default function Community({
     urls: Record<string, CommunityAuthorPhotoUrls>;
   }>({ userId: null, urls: {} });
   const [votes, setVotes] = useState<Record<string, CommunityVoteType>>({});
+  const [voteAnimationTokens, setVoteAnimationTokens] = useState<Record<string, { like: number; dislike: number }>>({});
   const [votesUserId, setVotesUserId] = useState<string | null>(null);
   const [communityAccessUserId, setCommunityAccessUserId] = useState<string | null>(null);
   const [hasCommunityRole, setHasCommunityRole] = useState(false);
@@ -1153,8 +1154,8 @@ export default function Community({
                       </div>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
-                      <button type="button" onClick={() => void reactToPost(post, "upvote")} aria-pressed={currentUserId === votesUserId && votes[post.id] === "upvote"} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "upvote" ? "bg-green-50 text-green-700" : "text-gray-600 hover:bg-gray-100"}`}><ThumbsUp size={16} />{post.upvotes}</button>
-                      <button type="button" onClick={() => void reactToPost(post, "downvote")} aria-pressed={currentUserId === votesUserId && votes[post.id] === "downvote"} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "downvote" ? "bg-red-50 text-red-700" : "text-gray-600 hover:bg-gray-100"}`}><ThumbsDown size={16} />{post.downvotes}</button>
+                      <button type="button" onClick={() => { setVoteAnimationTokens((previous) => ({ ...previous, [post.id]: { like: (previous[post.id]?.like ?? 0) + 1, dislike: previous[post.id]?.dislike ?? 0 } })); void reactToPost(post, "upvote"); }} aria-pressed={currentUserId === votesUserId && votes[post.id] === "upvote"} className={`community-reaction community-reaction-like inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "upvote" ? "bg-green-50 text-green-700" : "text-gray-600 hover:bg-gray-100"}`}><span key={`like-${post.id}-${voteAnimationTokens[post.id]?.like ?? 0}`} className={`community-reaction-icon ${(voteAnimationTokens[post.id]?.like ?? 0) > 0 ? "community-reaction-animate-like" : ""}`}><ThumbsUp size={16} /></span>{post.upvotes}</button>
+                      <button type="button" onClick={() => { setVoteAnimationTokens((previous) => ({ ...previous, [post.id]: { like: previous[post.id]?.like ?? 0, dislike: (previous[post.id]?.dislike ?? 0) + 1 } })); void reactToPost(post, "downvote"); }} aria-pressed={currentUserId === votesUserId && votes[post.id] === "downvote"} className={`community-reaction community-reaction-dislike inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "downvote" ? "bg-red-50 text-red-700" : "text-gray-600 hover:bg-gray-100"}`}><span key={`dislike-${post.id}-${voteAnimationTokens[post.id]?.dislike ?? 0}`} className={`community-reaction-icon ${(voteAnimationTokens[post.id]?.dislike ?? 0) > 0 ? "community-reaction-animate-dislike" : ""}`}><ThumbsDown size={16} /></span>{post.downvotes}</button>
                       <button type="button" onClick={() => void toggleComments(post.id)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm text-gray-600 hover:bg-gray-100"><MessageSquare size={16} />{post.comment_count} Comments</button>
                       {isCommunityUser && (
                         <>
