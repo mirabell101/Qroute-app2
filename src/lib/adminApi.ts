@@ -16,3 +16,4 @@ export * from "./admin/users";
 export * from "./admin/community";
 export * from "./admin/reports";
 export * from "./admin/notifications";
+export * from "./admin/mapReports";

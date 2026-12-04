@@ -6,6 +6,7 @@ import {
   getAdminReports,
   setCommunityPostVisibility,
   updateAdminReportStatus,
+  getAdminMapReports,
 } from "../admin.ts";
 
 import {
@@ -452,6 +453,51 @@ router.get(
   },
 );
 
+function sendMapReportStatusError(
+  res: Response,
+  error: unknown,
+): void {
+  const errorRecord = getRequestBody(error);
+
+  const code = errorRecord?.code;
+  const message = errorRecord?.message;
+
+  if (code === "42501") {
+    res.status(403).json({
+      success: false,
+      message: "Administrator access is required.",
+    });
+    return;
+  }
+
+  if (code === "P0002") {
+    res.status(404).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "Map report not found.",
+    });
+    return;
+  }
+
+  if (code === "22023") {
+    res.status(400).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "Invalid map report status update.",
+    });
+    return;
+  }
+
+  sendAdminError(
+    res,
+    error,
+    "Unable to update the map report and write its audit entry.",
+  );
+}
 
 /**
  * Returns the current moderation state for one exact community post.
@@ -866,5 +912,130 @@ router.patch(
   },
 );
 
+// -----------------------------------------------------------------------------
+// Map Reports: administrator retrieval
+// -----------------------------------------------------------------------------
 
+router.get(
+  "/map-reports",
+  async (_req: Request, res: Response) => {
+    if (!getVerifiedAdminContext(res)) return;
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const reports = await getAdminMapReports(
+        getSupabaseAdminClient(),
+      );
+
+      res.json({
+        success: true,
+        reports,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load map reports.",
+      );
+    }
+  },
+);
+
+
+// -----------------------------------------------------------------------------
+// Map Reports: status moderation
+// -----------------------------------------------------------------------------
+
+router.patch(
+  "/map-reports/:id",
+  async (req: Request, res: Response) => {
+    const reportId = parseRouteId(req.params.id);
+    const body = getRequestBody(req.body);
+
+    const status = body?.status;
+    const adminNoteInput = body?.adminNote;
+
+    const adminNote =
+      typeof adminNoteInput === "string"
+        ? adminNoteInput.trim() || null
+        : null;
+
+    if (
+      reportId === null ||
+      (status !== "Reviewed" && status !== "Dismissed") ||
+      (
+        adminNoteInput !== undefined &&
+        adminNoteInput !== null &&
+        typeof adminNoteInput !== "string"
+      ) ||
+      (adminNote !== null && adminNote.length > 2000)
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid map report ID, status, and administrator note are required.",
+      });
+
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      // IMPORTANT:
+      // Use the authenticated administrator client, not service_role.
+      // The database RPC uses auth.uid() to identify the administrator.
+      const { data, error } =
+        await getSupabaseClientForAccessToken(
+          context.accessToken,
+        ).rpc("admin_update_map_report_status", {
+          p_report_id: reportId,
+          p_new_status: status,
+          p_admin_note: adminNote,
+        });
+
+      if (error) {
+        throw error;
+      }
+
+      const resultRow = Array.isArray(data)
+        ? data[0]
+        : data;
+
+      const result = getRequestBody(resultRow);
+
+      if (
+        !result ||
+        !Number.isSafeInteger(Number(result.report_id)) ||
+        result.report_status !== status ||
+        typeof result.reviewer_id !== "string" ||
+        typeof result.reviewed_at !== "string" ||
+        !(
+          result.saved_admin_note === null ||
+          typeof result.saved_admin_note === "string"
+        )
+      ) {
+        throw new Error(
+          "Map report status RPC returned an invalid response.",
+        );
+      }
+
+      res.json({
+        success: true,
+        report: {
+          id: Number(result.report_id),
+          status: result.report_status,
+          reviewedBy: result.reviewer_id,
+          reviewedAt: result.reviewed_at,
+          adminNote: result.saved_admin_note,
+        },
+      });
+    } catch (error: unknown) {
+      sendMapReportStatusError(res, error);
+    }
+  },
+);
 export default router;

@@ -346,3 +346,42 @@ export interface AdminNotificationList {
   notifications: AdminNotificationRecord[];
   unreadCount: number;
 }
+
+/* -------------------------------------------------------------------------- */
+/*                                REPORTS                                     */
+/* -------------------------------------------------------------------------- */
+export type AdminMapReportStatus =
+  | "Pending"
+  | "Reviewed"
+  | "Dismissed";
+
+export type AdminMapReportTargetType =
+  | "terminal"
+  | "stop"
+  | "route";
+
+export interface AdminMapReportRecord {
+  id: number;
+  reporterId: string | null;
+  reporterDisplayName: string | null;
+  targetType: AdminMapReportTargetType;
+  targetId: number;
+
+  terminalId: number | null;
+  stopId: number | null;
+  routeId: number | null;
+  contextRouteId: number | null;
+
+  reason: string;
+  description: string | null;
+  targetSnapshot: Record<string, unknown>;
+
+  status: AdminMapReportStatus;
+
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  adminNote: string | null;
+
+  createdAt: string;
+  updatedAt: string;
+}
