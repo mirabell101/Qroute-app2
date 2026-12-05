@@ -296,6 +296,7 @@ router.get(
   requireAdmin,
   async (_req: Request, res: Response) => {
     const accessToken = getAccessToken(res);
+
     if (!accessToken) {
       res.status(401).json({
         success: false,
@@ -305,22 +306,41 @@ router.get(
     }
 
     try {
-      const { data, error } = await getSupabaseClientForAccessToken(
-        accessToken,
-      ).rpc("get_route_archive_recovery_status");
+      const supabase = getSupabaseClientForAccessToken(accessToken);
 
-      if (error) throw error;
+      const [
+        routeRecoveryResult,
+        standaloneLocationRecoveryResult,
+      ] = await Promise.all([
+        supabase.rpc("get_route_archive_recovery_status"),
+        supabase.rpc("get_standalone_location_archive_recovery_status"),
+      ]);
+
+      if (routeRecoveryResult.error) {
+        throw routeRecoveryResult.error;
+      }
+
+      if (standaloneLocationRecoveryResult.error) {
+        throw standaloneLocationRecoveryResult.error;
+      }
 
       res.setHeader("Cache-Control", "no-store");
+
       res.json({
         success: true,
-        recovery: data,
+
+        // Preserve the existing property for frontend compatibility.
+        recovery: routeRecoveryResult.data,
+
+        // New recovery data for independently archived stops and terminals.
+        standaloneLocationRecovery:
+          standaloneLocationRecoveryResult.data,
       });
     } catch (error: unknown) {
       sendError(
         res,
         error,
-        "Unable to load route archive recovery status.",
+        "Unable to load archive recovery status.",
       );
     }
   },
@@ -661,6 +681,110 @@ router.post(
   },
 );
 
+// ============================================================
+// ADMIN-ONLY STANDALONE STOP / TERMINAL REINSTATEMENT
+// ============================================================
+
+router.post(
+  "/records/:entityType/:id/reinstate",
+  requireAdmin,
+  async (req: Request, res: Response) => {
+    const entityType = parseEntityType(req.params.entityType);
+    const id = parseId(req.params.id);
+
+    if (
+      (entityType !== "stop" && entityType !== "terminal") ||
+      id === null
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid standalone stop or terminal ID is required.",
+      });
+      return;
+    }
+
+    const accessToken = getAccessToken(res);
+
+    if (!accessToken) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+      return;
+    }
+
+    try {
+      const { data, error } = await getSupabaseClientForAccessToken(
+        accessToken,
+      ).rpc("reinstate_standalone_location", {
+        p_entity_type: entityType,
+        p_entity_id: id,
+      });
+
+      if (error) throw error;
+
+      res.json({
+        success: true,
+        result: data,
+      });
+    } catch (error: unknown) {
+      const errorRecord = getObjectBody(error);
+      const code = errorRecord?.code;
+
+      if (code === "42501") {
+        res.status(403).json({
+          success: false,
+          message:
+            "Administrator access is required to reinstate a location.",
+        });
+        return;
+      }
+
+      if (code === "40001") {
+        res.status(409).json({
+          success: false,
+          message:
+            "This location changed after it was archived. Automatic reinstatement is blocked to protect later changes. Review the location before trying again.",
+        });
+        return;
+      }
+
+      if (code === "55000") {
+        res.status(409).json({
+          success: false,
+          message:
+            "This location has no currently recoverable standalone archive operation. Refresh Route Management and review its archive history.",
+        });
+        return;
+      }
+
+      if (code === "P0002") {
+        res.status(404).json({
+          success: false,
+          message:
+            "The archived stop or terminal could not be found.",
+        });
+        return;
+      }
+
+      if (code === "22023") {
+        res.status(400).json({
+          success: false,
+          message:
+            "A valid standalone location type and ID are required.",
+        });
+        return;
+      }
+
+      sendError(
+        res,
+        error,
+        "Unable to reinstate the archived stop or terminal.",
+      );
+    }
+  },
+);
 // ============================================================
 // ADMIN-ONLY RECONCILIATION OF AN ALREADY-RESTORED ROUTE
 // ============================================================

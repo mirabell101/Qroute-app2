@@ -18,17 +18,45 @@ import { getTransitCatalog, getTransportOptions, pointKey } from "@/lib/contribu
 import type { ExistingPoint, TransportVariantOption } from "@/lib/contributions";
 import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
 import {
-  Route as RouteIcon, Users, Search, UserRound, Eye, X, Pencil, Archive,
-  ChevronUp, ChevronDown, ChevronLeft, ChevronRight, LogOut, Check, Ban, Plus,
-  GitBranch, MapPin, RotateCcw, CheckCircle2,
+  Route as RouteIcon,
+  Users,
+  Search,
+  UserRound,
+  Eye,
+  X,
+  Pencil,
+  Archive,
+  ChevronUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  Check,
+  Ban,
+  Plus,
+  GitBranch,
+  MapPin,
+  RotateCcw,
 } from "lucide-react";
 
 import { navigationItems, ROUTES_PER_PAGE, STATUSES, TABS } from "@/components/route-management/constants";
 import {
-  createEditorState, editorMapPoints, formatProposalDate, isRouteRecord,
-  isTransportTypeRecord, isTransitPointRecord, pointKindLabel, recordMapPoints,
-  recordStatus, routeStopsSummary, statusClass, transportIcon,
-  proposalPointName, proposalPointType, proposalPoints, proposalTypeLabel,
+  createEditorState,
+  editorMapPoints,
+  formatProposalDate,
+  isRouteRecord,
+  isTransportTypeRecord,
+  isTransitPointRecord,
+  pointKindLabel,
+  recordMapPoints,
+  recordStatus,
+  routeStopsSummary,
+  statusClass,
+  transportIcon,
+  proposalPointName,
+  proposalPointType,
+  proposalPoints,
+  proposalTypeLabel,
 } from "@/components/route-management/helpers";
 import { Detail } from "@/components/route-management/components/Detail";
 import { PendingReviewCard } from "@/components/route-management/components/PendingReviewCard";
@@ -40,77 +68,43 @@ import type { EditorState, ManagementRow, ManagementTab } from "@/components/rou
 
 export default function RouteManagement() {
   const navigate = useNavigate();
-
-  // ----------------------------------------------------------
-  // AUTHENTICATED ACCOUNT AND SESSION
-  // ----------------------------------------------------------
-
   const { userId, account } = useAccountProfile();
-
-  // Auth/session validation, route data, and review-image loading are centralized in the data hook.
 
   // ----------------------------------------------------------
   // FILTER AND PAGINATION STATE
   // ----------------------------------------------------------
 
-  const [activeTab, setActiveTab] =
-    useState<ManagementTab>("All");
-
-  const [statusFilter, setStatusFilter] =
-    useState("All current records");
-
-  const [transportTypeFilter, setTransportTypeFilter] =
-    useState("");
-
-  const [searchTerm, setSearchTerm] =
-    useState("");
-
-  const [currentPage, setCurrentPage] =
-    useState(1);
+  const [activeTab, setActiveTab] = useState<ManagementTab>("All");
+  const [statusFilter, setStatusFilter] = useState("All current records");
+  const [transportTypeFilter, setTransportTypeFilter] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
 
   // ----------------------------------------------------------
   // SELECTION AND EDITOR STATE
   // ----------------------------------------------------------
 
-  const [selectedRow, setSelectedRow] =
-    useState<ManagementRow | null>(null);
-
-  const [selectedProposal, setSelectedProposal] =
-    useState<AdminRouteChangeProposalRecord | null>(null);
-
-  const [editor, setEditor] =
-    useState<EditorState | null>(null);
-
-  const [editorError, setEditorError] =
-    useState<string | null>(null);
-
-  const [isEditorLoading, setIsEditorLoading] =
-    useState(false);
-
-  const [isSaving, setIsSaving] =
-    useState(false);
-
-  const [isMutating, setIsMutating] =
-    useState(false);
-
-  const [variants, setVariants] =
-    useState<TransportVariantOption[]>([]);
-
-  const [availablePoints, setAvailablePoints] =
-    useState<ExistingPoint[]>([]);
-
-  const [pointToAdd, setPointToAdd] =
-    useState("");
+  const [selectedRow, setSelectedRow] = useState<ManagementRow | null>(null);
+  const [selectedProposal, setSelectedProposal] = useState<AdminRouteChangeProposalRecord | null>(null);
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [isEditorLoading, setIsEditorLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isMutating, setIsMutating] = useState(false);
+  const [variants, setVariants] = useState<TransportVariantOption[]>([]);
+  const [availablePoints, setAvailablePoints] = useState<ExistingPoint[]>([]);
+  const [pointToAdd, setPointToAdd] = useState("");
 
   // ----------------------------------------------------------
   // LOGOUT STATE
   // ----------------------------------------------------------
 
-  const [isLoggingOut, setIsLoggingOut] =
-    useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
-  const [logoutError, setLogoutError] =
-    useState<string | null>(null);
+  // ----------------------------------------------------------
+  // ROUTE MANAGEMENT DATA
+  // ----------------------------------------------------------
 
   const {
     data,
@@ -127,8 +121,7 @@ export default function RouteManagement() {
     setReviewImagesError,
     setImageRefreshVersion,
     archiveRecoveryStatuses,
-    archiveRecoveryLoading,
-    archiveRecoveryError,
+    standaloneLocationArchiveRecoveryStatuses,
   } = useRouteManagementData({
     userId,
     selectedRow,
@@ -136,7 +129,7 @@ export default function RouteManagement() {
   });
 
   // ----------------------------------------------------------
-  // ACCOUNT DISPLAY
+  // ACCOUNT DISPLAY AND ARCHIVE RECOVERY LOOKUPS
   // ----------------------------------------------------------
 
   const isAdmin = role === "admin";
@@ -146,16 +139,25 @@ export default function RouteManagement() {
     [archiveRecoveryStatuses],
   );
 
+  const standaloneLocationArchiveRecoveryByKey = useMemo(
+    () =>
+      new Map(
+        standaloneLocationArchiveRecoveryStatuses.map((status) => [
+          `${status.entityType}-${status.entityId}`,
+          status,
+        ]),
+      ),
+    [standaloneLocationArchiveRecoveryStatuses],
+  );
+
   const accountName =
     account?.displayName?.trim() ||
     account?.username?.trim() ||
-    (account?.email
-      ? account.email.split("@")[0]
-      : null) ||
+    (account?.email ? account.email.split("@")[0] : null) ||
     (isAdmin ? "Administrator" : "Moderator");
 
   // ==========================================================
-  // 4. BUILD MANAGEMENT ROWS
+  // BUILD MANAGEMENT ROWS
   // ==========================================================
 
   const rows = useMemo<ManagementRow[]>(() => {
@@ -164,125 +166,155 @@ export default function RouteManagement() {
     }
 
     const typeNames = new Map(
-      data.transportTypes.map((type) => [
-        type.id,
-        type.name,
-      ]),
+      data.transportTypes.map((type) => [type.id, type.name]),
     );
 
-    const routeRows: ManagementRow[] =
-      data.routes.map((record) => ({
-        key: `route-${record.id}`,
-        entityType: "route",
-        id: record.id,
-        name: record.name,
-        transportTypeId: record.transport_type_id,
-        transportTypeName:
-          record.transport_types?.name ??
-          typeNames.get(record.transport_type_id) ??
-          "Unavailable",
-        status: recordStatus(record),
-        moderationStatus: record.moderation_status,
-        isActive: record.is_active === true,
-        isBanned: record.is_banned === true,
-        isDeleted: record.is_deleted === true,
-        archiveRecovery: archiveRecoveryByRouteId.get(record.id) ?? null,
-        record,
-      }));
+    const linkedRoutesByLocation = new Map<
+      string,
+      { id: number; name: string }[]
+    >();
 
-    const stopRows: ManagementRow[] =
-      data.stops.map((record) => ({
-        key: `stop-${record.id}`,
-        entityType: "stop",
-        id: record.id,
-        name: record.name,
-        transportTypeId: record.transport_type_id,
-        transportTypeName:
-          record.transport_types?.name ??
-          (record.transport_type_id === null
-            ? "Unassigned"
-            : typeNames.get(record.transport_type_id) ??
-              "Unavailable"),
-        status: recordStatus(record),
-        moderationStatus: record.moderation_status,
-        isActive: record.is_active === true,
-        isBanned: record.is_banned === true,
-        isDeleted: record.is_deleted === true,
-        archiveRecovery: null,
-        record,
-      }));
+    const addLinkedRoute = (
+      key: string,
+      route: { id: number; name: string },
+    ) => {
+      const existing = linkedRoutesByLocation.get(key) ?? [];
 
-    const terminalRows: ManagementRow[] =
-      data.terminals.map((record) => ({
-        key: `terminal-${record.id}`,
-        entityType: "terminal",
-        id: record.id,
-        name: record.name,
-        transportTypeId: record.transport_type_id,
-        transportTypeName:
-          record.transport_types?.name ??
-          (record.transport_type_id === null
-            ? "Unassigned"
-            : typeNames.get(record.transport_type_id) ??
-              "Unavailable"),
-        status: recordStatus(record),
-        moderationStatus: record.moderation_status,
-        isActive: record.is_active === true,
-        isBanned: record.is_banned === true,
-        isDeleted: record.is_deleted === true,
-        archiveRecovery: null,
-        record,
-      }));
+      if (!existing.some((item) => item.id === route.id)) {
+        existing.push(route);
+      }
 
-    const typeRows: ManagementRow[] =
-      data.transportTypes.map((record) => ({
-        key: `transport_type-${record.id}`,
-        entityType: "transport_type",
-        id: record.id,
-        name: record.name,
-        transportTypeId: record.id,
-        transportTypeName: record.name,
-        status: "Managed",
-        moderationStatus: null,
-        isActive: true,
-        isBanned: false,
-        isDeleted: false,
-        archiveRecovery: null,
-        record,
-      }));
+      linkedRoutesByLocation.set(key, existing);
+    };
 
-    return [
-      ...routeRows,
-      ...stopRows,
-      ...terminalRows,
-      ...typeRows,
-    ];
-  }, [data, dataOwnerId, userId, archiveRecoveryByRouteId]);
+    for (const route of data.routes) {
+      for (const routeStop of route.route_stops) {
+        if (routeStop.stop_id !== null) {
+          addLinkedRoute(`stop-${routeStop.stop_id}`, {
+            id: route.id,
+            name: route.name,
+          });
+        }
+
+        if (routeStop.terminal_id !== null) {
+          addLinkedRoute(`terminal-${routeStop.terminal_id}`, {
+            id: route.id,
+            name: route.name,
+          });
+        }
+      }
+    }
+
+    const routeRows: ManagementRow[] = data.routes.map((record) => ({
+      key: `route-${record.id}`,
+      entityType: "route",
+      id: record.id,
+      name: record.name,
+      transportTypeId: record.transport_type_id,
+      transportTypeName:
+        record.transport_types?.name ??
+        typeNames.get(record.transport_type_id) ??
+        "Unavailable",
+      status: recordStatus(record),
+      moderationStatus: record.moderation_status,
+      isActive: record.is_active === true,
+      isBanned: record.is_banned === true,
+      isDeleted: record.is_deleted === true,
+      archiveRecovery: archiveRecoveryByRouteId.get(record.id) ?? null,
+      standaloneArchiveRecovery: null,
+      linkedRoutes: [],
+      record,
+    }));
+
+    const stopRows: ManagementRow[] = data.stops.map((record) => ({
+      key: `stop-${record.id}`,
+      entityType: "stop",
+      id: record.id,
+      name: record.name,
+      transportTypeId: record.transport_type_id,
+      transportTypeName:
+        record.transport_types?.name ??
+        (record.transport_type_id === null
+          ? "Unassigned"
+          : typeNames.get(record.transport_type_id) ?? "Unavailable"),
+      status: recordStatus(record),
+      moderationStatus: record.moderation_status,
+      isActive: record.is_active === true,
+      isBanned: record.is_banned === true,
+      isDeleted: record.is_deleted === true,
+      archiveRecovery: null,
+      standaloneArchiveRecovery:
+        standaloneLocationArchiveRecoveryByKey.get(`stop-${record.id}`) ?? null,
+      linkedRoutes: linkedRoutesByLocation.get(`stop-${record.id}`) ?? [],
+      record,
+    }));
+
+    const terminalRows: ManagementRow[] = data.terminals.map((record) => ({
+      key: `terminal-${record.id}`,
+      entityType: "terminal",
+      id: record.id,
+      name: record.name,
+      transportTypeId: record.transport_type_id,
+      transportTypeName:
+        record.transport_types?.name ??
+        (record.transport_type_id === null
+          ? "Unassigned"
+          : typeNames.get(record.transport_type_id) ?? "Unavailable"),
+      status: recordStatus(record),
+      moderationStatus: record.moderation_status,
+      isActive: record.is_active === true,
+      isBanned: record.is_banned === true,
+      isDeleted: record.is_deleted === true,
+      archiveRecovery: null,
+      standaloneArchiveRecovery:
+        standaloneLocationArchiveRecoveryByKey.get(`terminal-${record.id}`) ?? null,
+      linkedRoutes: linkedRoutesByLocation.get(`terminal-${record.id}`) ?? [],
+      record,
+    }));
+
+    const typeRows: ManagementRow[] = data.transportTypes.map((record) => ({
+      key: `transport_type-${record.id}`,
+      entityType: "transport_type",
+      id: record.id,
+      name: record.name,
+      transportTypeId: record.id,
+      transportTypeName: record.name,
+      status: "Managed",
+      moderationStatus: null,
+      isActive: true,
+      isBanned: false,
+      isDeleted: false,
+      archiveRecovery: null,
+      standaloneArchiveRecovery: null,
+      linkedRoutes: [],
+      record,
+    }));
+
+    return [...routeRows, ...stopRows, ...terminalRows, ...typeRows];
+  }, [
+    data,
+    dataOwnerId,
+    userId,
+    archiveRecoveryByRouteId,
+    standaloneLocationArchiveRecoveryByKey,
+  ]);
 
   // ==========================================================
-  // 5. MAP DERIVED STATE
+  // MAP DERIVED STATE
   // ==========================================================
 
   const editorPoints = editor
-    ? editorMapPoints(
-        editor,
-        data,
-        availablePoints,
-      )
+    ? editorMapPoints(editor, data, availablePoints)
     : [];
 
   const editorMapPosition =
     editor &&
-    (editor.entityType === "stop" ||
-      editor.entityType === "terminal")
-      ? ([
-          Number(editor.latitude),
-          Number(editor.longitude),
-        ] as [number, number])
+    (editor.entityType === "stop" || editor.entityType === "terminal")
+      ? ([Number(editor.latitude), Number(editor.longitude)] as [number, number])
       : null;
 
   // ==========================================================
-  // 6. FILTER RECORDS
+  // FILTER RECORDS
   // ==========================================================
 
   const scopedRows = useMemo(() => {
@@ -290,10 +322,7 @@ export default function RouteManagement() {
       activeTab === "All"
         ? rows
         : activeTab === "Transport Types"
-          ? rows.filter(
-              (row) =>
-                row.entityType === "transport_type",
-            )
+          ? rows.filter((row) => row.entityType === "transport_type")
           : rows.filter(
               (row) =>
                 row.entityType.toLowerCase() ===
@@ -305,40 +334,27 @@ export default function RouteManagement() {
     return tabRows.filter((row) => {
       const matchesStatus =
         statusFilter === "All current records"
-          ? row.status !== "Archived" &&
-            row.status !== "Banned"
+          ? row.status !== "Archived" && row.status !== "Banned"
           : row.status === statusFilter;
 
       const matchesVehicle =
         !transportTypeFilter ||
-        String(row.transportTypeId ?? "") ===
-          transportTypeFilter;
+        String(row.transportTypeId ?? "") === transportTypeFilter;
 
       const relatedNames = isRouteRecord(row.record)
         ? routeStopsSummary(row.record)
         : "";
 
-      const matchesSearch =
-        `${row.name} ${row.transportTypeName} ${relatedNames}`
-          .toLowerCase()
-          .includes(query);
+      const matchesSearch = `${row.name} ${row.transportTypeName} ${relatedNames}`
+        .toLowerCase()
+        .includes(query);
 
-      return (
-        matchesStatus &&
-        matchesVehicle &&
-        matchesSearch
-      );
+      return matchesStatus && matchesVehicle && matchesSearch;
     });
-  }, [
-    rows,
-    activeTab,
-    statusFilter,
-    transportTypeFilter,
-    searchTerm,
-  ]);
+  }, [rows, activeTab, statusFilter, transportTypeFilter, searchTerm]);
 
   // ==========================================================
-  // 7. PAGINATION
+  // PAGINATION
   // ==========================================================
 
   const totalPages = Math.max(
@@ -347,9 +363,7 @@ export default function RouteManagement() {
   );
 
   useEffect(() => {
-    setCurrentPage((page) =>
-      Math.min(Math.max(page, 1), totalPages),
-    );
+    setCurrentPage((page) => Math.min(Math.max(page, 1), totalPages));
   }, [totalPages]);
 
   const paginatedRows = scopedRows.slice(
@@ -361,13 +375,10 @@ export default function RouteManagement() {
     ? (currentPage - 1) * ROUTES_PER_PAGE + 1
     : 0;
 
-  const endItem = Math.min(
-    currentPage * ROUTES_PER_PAGE,
-    scopedRows.length,
-  );
+  const endItem = Math.min(currentPage * ROUTES_PER_PAGE, scopedRows.length);
 
   // ==========================================================
-  // 8. ACTIVE ROUTE COUNT
+  // ACTIVE ROUTE COUNT
   // ==========================================================
 
   const activeRouteCount = data.routes.filter(
@@ -380,7 +391,7 @@ export default function RouteManagement() {
   ).length;
 
   // ==========================================================
-  // 9. UNIFIED PENDING REVIEW ITEMS
+  // UNIFIED PENDING REVIEW ITEMS
   // ==========================================================
 
   const pendingLocationRows = useMemo(
@@ -397,8 +408,6 @@ export default function RouteManagement() {
 
   // Keep route-change proposals as a distinct review category while
   // displaying them inside the same unified Pending Contributions card.
-  // The API already returns pending proposals, but we filter defensively so
-  // an accidentally stale/non-pending record is never shown as awaiting review.
   const pendingRouteChangeProposals = useMemo(
     () =>
       data.routeChangeProposals.filter(
@@ -411,7 +420,7 @@ export default function RouteManagement() {
     pendingLocationRows.length + pendingRouteChangeProposals.length;
 
   // ==========================================================
-  // 10. CENTRALIZED LOGOUT
+  // CENTRALIZED LOGOUT
   // ==========================================================
 
   const handleLogout = async () => {
@@ -424,10 +433,7 @@ export default function RouteManagement() {
 
     try {
       await logoutCurrentDevice();
-
-      navigate("/login", {
-        replace: true,
-      });
+      navigate("/login", { replace: true });
     } catch (error: unknown) {
       setLogoutError(
         error instanceof Error
@@ -440,12 +446,10 @@ export default function RouteManagement() {
   };
 
   // ==========================================================
-  // 11. OPEN EDITOR
+  // OPEN EDITOR
   // ==========================================================
 
-  const openEditor = async (
-    row?: ManagementRow,
-  ) => {
+  const openEditor = async (row?: ManagementRow) => {
     if (!row && !isAdmin) {
       return;
     }
@@ -502,7 +506,7 @@ export default function RouteManagement() {
   };
 
   // ==========================================================
-  // 12. CLOSE EDITOR
+  // CLOSE EDITOR
   // ==========================================================
 
   const closeEditor = () => {
@@ -515,7 +519,7 @@ export default function RouteManagement() {
   };
 
   // ==========================================================
-  // 13. SAVE EDITOR
+  // SAVE EDITOR
   // ==========================================================
 
   const saveEditor = async () => {
@@ -525,35 +529,19 @@ export default function RouteManagement() {
 
     const name = editor.name.trim();
 
-    if (
-      !name ||
-      name.length >
-        (editor.entityType === "route" ? 180 : 120)
-    ) {
-      setEditorError(
-        "Enter a valid name within the allowed length.",
-      );
-
+    if (!name || name.length > (editor.entityType === "route" ? 180 : 120)) {
+      setEditorError("Enter a valid name within the allowed length.");
       return;
     }
 
     if (editor.entityType === "transport_type") {
       if (!/^#[0-9A-Fa-f]{3,8}$/.test(editor.color)) {
-        setEditorError(
-          "Enter a valid hexadecimal color.",
-        );
-
+        setEditorError("Enter a valid hexadecimal color.");
         return;
       }
     } else if (editor.entityType === "route") {
-      if (
-        editor.transportTypeId === null ||
-        editor.variantId === null
-      ) {
-        setEditorError(
-          "Choose a transport type and variant.",
-        );
-
+      if (editor.transportTypeId === null || editor.variantId === null) {
+        setEditorError("Choose a transport type and variant.");
         return;
       }
 
@@ -562,10 +550,7 @@ export default function RouteManagement() {
         editor.stops.length < 2 ||
         editor.stops.length > 100
       ) {
-        setEditorError(
-          "A route needs between 2 and 100 valid ordered stops.",
-        );
-
+        setEditorError("A route needs between 2 and 100 valid ordered stops.");
         return;
       }
     } else {
@@ -580,18 +565,12 @@ export default function RouteManagement() {
         longitude < -180 ||
         longitude > 180
       ) {
-        setEditorError(
-          "Enter valid latitude and longitude coordinates.",
-        );
-
+        setEditorError("Enter valid latitude and longitude coordinates.");
         return;
       }
 
       if (editor.description.length > 500) {
-        setEditorError(
-          "Descriptions must be 500 characters or fewer.",
-        );
-
+        setEditorError("Descriptions must be 500 characters or fewer.");
         return;
       }
     }
@@ -602,40 +581,18 @@ export default function RouteManagement() {
     try {
       if (editor.entityType === "transport_type") {
         if (editor.id === null) {
-          await createAdminTransportType(
-            userId,
-            name,
-            editor.color,
-          );
+          await createAdminTransportType(userId, name, editor.color);
         } else {
-          await updateAdminTransportType(
-            userId,
-            editor.id,
-            name,
-            editor.color,
-          );
+          await updateAdminTransportType(userId, editor.id, name, editor.color);
         }
-      } else if (
-        editor.entityType === "route" &&
-        editor.id !== null
-      ) {
-        await updateRouteManagementRecord(
-          userId,
-          "route",
-          editor.id,
-          {
-            name,
-            transport_type_id: editor.transportTypeId,
-            variant_id: editor.variantId,
-            is_active: editor.isActive,
-            stops: editor.stops.map(
-              ({ kind, id }) => ({
-                kind,
-                id,
-              }),
-            ),
-          },
-        );
+      } else if (editor.entityType === "route" && editor.id !== null) {
+        await updateRouteManagementRecord(userId, "route", editor.id, {
+          name,
+          transport_type_id: editor.transportTypeId,
+          variant_id: editor.variantId,
+          is_active: editor.isActive,
+          stops: editor.stops.map(({ kind, id }) => ({ kind, id })),
+        });
       } else if (editor.id !== null) {
         const payload: Record<string, unknown> = {
           name,
@@ -646,9 +603,7 @@ export default function RouteManagement() {
         };
 
         if (editor.entityType === "stop") {
-          payload.description =
-            editor.description.trim();
-
+          payload.description = editor.description.trim();
           payload.stop_type = editor.stopType;
         }
 
@@ -664,9 +619,7 @@ export default function RouteManagement() {
       refreshData();
     } catch (error: unknown) {
       setEditorError(
-        error instanceof Error
-          ? error.message
-          : "Unable to save changes.",
+        error instanceof Error ? error.message : "Unable to save changes.",
       );
     } finally {
       setIsSaving(false);
@@ -674,14 +627,12 @@ export default function RouteManagement() {
   };
 
   // ==========================================================
-  // 14. ADD ROUTE POINT
+  // ADD ROUTE POINT
   // ==========================================================
 
   const addRoutePoint = () => {
     const point = availablePoints.find(
-      (candidate) =>
-        pointKey(candidate.kind, candidate.id) ===
-        pointToAdd,
+      (candidate) => pointKey(candidate.kind, candidate.id) === pointToAdd,
     );
 
     if (!point || !editor) {
@@ -705,6 +656,10 @@ export default function RouteManagement() {
     setPointToAdd("");
   };
 
+  // ==========================================================
+  // ROUTE MANAGEMENT ACTIONS
+  // ==========================================================
+
   const {
     handleMapImageModeration,
     handleModeration,
@@ -712,7 +667,7 @@ export default function RouteManagement() {
     handleMapInformationAction,
     handleArchive,
     handleReinstateRoute,
-    handleReconcileRouteArchive,
+    handleReinstateStandaloneLocation,
   } = useRouteManagementActions({
     userId,
     role,
@@ -729,7 +684,7 @@ export default function RouteManagement() {
   });
 
   // ==========================================================
-  // 19. TAB CHANGE
+  // TAB CHANGE
   // ==========================================================
 
   const changeTab = (tab: ManagementTab) => {
@@ -744,14 +699,11 @@ export default function RouteManagement() {
   return (
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
       {/* SIDEBAR */}
-
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col bg-[#102E4D] text-white md:flex">
         <div className="flex h-[105px] items-center border-b border-white/10 px-7">
           <button
             type="button"
-            onClick={() =>
-              navigate("/admin/dashboard")
-            }
+            onClick={() => navigate("/admin/dashboard")}
             className="text-left"
             aria-label="QRoute dashboard"
           >
@@ -775,20 +727,12 @@ export default function RouteManagement() {
           <nav className="space-y-1.5">
             {navigationItems
               .filter(
-                (item) =>
-                  isAdmin ||
-                  item.label === "Route Management",
+                (item) => isAdmin || item.label === "Route Management",
               )
               .map((item) => {
                 const Icon = item.icon;
-
-                const active =
-                  item.label === "Route Management";
-
-                const destination =
-                  getAdminNavigationDestination(
-                    item.label,
-                  );
+                const active = item.label === "Route Management";
+                const destination = getAdminNavigationDestination(item.label);
 
                 return (
                   <button
@@ -800,10 +744,7 @@ export default function RouteManagement() {
                         ? undefined
                         : `${item.label} is unavailable in the current system.`
                     }
-                    onClick={() =>
-                      destination &&
-                      navigate(destination)
-                    }
+                    onClick={() => destination && navigate(destination)}
                     className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
                       active
                         ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
@@ -812,11 +753,7 @@ export default function RouteManagement() {
                           : "cursor-not-allowed text-slate-400"
                     }`}
                   >
-                    <Icon
-                      size={19}
-                      strokeWidth={1.8}
-                    />
-
+                    <Icon size={19} strokeWidth={1.8} />
                     <span>{item.label}</span>
 
                     {!destination && (
@@ -831,7 +768,6 @@ export default function RouteManagement() {
         </div>
 
         {/* SIDEBAR FOOTER */}
-
         <div className="mt-auto p-5">
           <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
             <div className="flex items-center gap-3">
@@ -840,14 +776,9 @@ export default function RouteManagement() {
               </div>
 
               <div>
-                <p className="text-sm font-semibold">
-                  Route Management
-                </p>
-
+                <p className="text-sm font-semibold">Route Management</p>
                 <p className="text-xs text-slate-300">
-                  {isAdmin
-                    ? "Administrator"
-                    : "Moderation workspace"}
+                  {isAdmin ? "Administrator" : "Moderation workspace"}
                 </p>
               </div>
             </div>
@@ -856,10 +787,9 @@ export default function RouteManagement() {
           <button
             type="button"
             onClick={() => {
-              const destination =
-                getAdminNavigationDestination(
-                  "Switch to User Mode",
-                );
+              const destination = getAdminNavigationDestination(
+                "Switch to User Mode",
+              );
 
               if (destination) {
                 navigate(destination);
@@ -887,37 +817,26 @@ export default function RouteManagement() {
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <LogOut size={17} />
-
-            {isLoggingOut
-              ? "Signing Out..."
-              : "Sign Out"}
+            {isLoggingOut ? "Signing Out..." : "Sign Out"}
           </button>
         </div>
       </aside>
 
       {/* MAIN CONTENT */}
-
       <main className="min-h-screen md:ml-[250px]">
         {/* HEADER */}
-
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div>
             <h2 className="text-xl font-bold tracking-tight text-[#102E4D] sm:text-2xl">
               Route Management
             </h2>
-
             <p className="mt-1 text-xs text-slate-500 sm:text-sm">
               Moderate contributions and manage transit records
             </p>
           </div>
 
           <div className="flex items-center gap-3 sm:gap-5">
-            {isAdmin && (
-              <AdminNotificationBell
-                adminUserId={userId ?? ""}
-              />
-            )}
-
+            {isAdmin && <AdminNotificationBell adminUserId={userId ?? ""} />}
             <div className="hidden h-9 w-px bg-slate-200 sm:block" />
 
             <div className="flex items-center gap-2.5">
@@ -931,7 +850,6 @@ export default function RouteManagement() {
                 <p className="text-sm font-semibold text-slate-800">
                   {accountName}
                 </p>
-
                 <p className="max-w-[180px] truncate text-xs text-slate-500">
                   {account?.email || "Route Management"}
                 </p>
@@ -941,16 +859,13 @@ export default function RouteManagement() {
         </header>
 
         {/* PAGE BODY */}
-
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           {/* PAGE TITLE AND SUMMARY */}
-
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
                 Transit Records
               </h3>
-
               <p className="mt-2 text-sm text-slate-500">
                 Review submissions, moderate records, and manage transport types.
               </p>
@@ -960,12 +875,8 @@ export default function RouteManagement() {
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
                 <RouteIcon size={20} />
               </div>
-
               <div>
-                <p className="text-xs text-slate-500">
-                  Active Transit Routes
-                </p>
-
+                <p className="text-xs text-slate-500">Active Transit Routes</p>
                 <p className="text-xl font-bold text-[#102E4D]">
                   {activeRouteCount}
                 </p>
@@ -974,16 +885,12 @@ export default function RouteManagement() {
           </section>
 
           {/* ERRORS */}
-
           {(roleError || errorMessage) && (
             <div
               role="alert"
               className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
             >
-              <span>
-                {roleError ?? errorMessage}
-              </span>
-
+              <span>{roleError ?? errorMessage}</span>
               {errorMessage && (
                 <button
                   type="button"
@@ -999,7 +906,6 @@ export default function RouteManagement() {
           {/* =================================================
               UNIFIED PENDING CONTRIBUTION REVIEW
           ================================================== */}
-
           <section className="mb-8 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_14px_rgba(15,23,42,0.035)] sm:p-6">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
@@ -1007,7 +913,6 @@ export default function RouteManagement() {
                   <h3 className="text-lg font-bold text-slate-900">
                     Pending Contributions for Review
                   </h3>
-
                   <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
                     {pendingReviewCount} pending
                   </span>
@@ -1060,12 +965,14 @@ export default function RouteManagement() {
                           const route = data.routes.find(
                             (record) => record.id === proposal.route_id,
                           );
-                          const activeCount = proposal.route_change_proposal_points.filter(
-                            (point) => !point.is_removed_from_route,
-                          ).length;
-                          const removalCount = proposal.route_change_proposal_points.filter(
-                            (point) => point.is_removed_from_route,
-                          ).length;
+                          const activeCount =
+                            proposal.route_change_proposal_points.filter(
+                              (point) => !point.is_removed_from_route,
+                            ).length;
+                          const removalCount =
+                            proposal.route_change_proposal_points.filter(
+                              (point) => point.is_removed_from_route,
+                            ).length;
 
                           return (
                             <PendingReviewCard
@@ -1158,10 +1065,8 @@ export default function RouteManagement() {
           </section>
 
           {/* RECORD MANAGEMENT PANEL */}
-
           <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_14px_rgba(15,23,42,0.035)] sm:p-6">
             {/* TABS */}
-
             <div
               className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-4"
               role="tablist"
@@ -1186,14 +1091,9 @@ export default function RouteManagement() {
             </div>
 
             {/* SEARCH AND FILTERS */}
-
             <div className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_190px_210px_auto]">
               <div className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4">
-                <Search
-                  size={18}
-                  className="shrink-0 text-slate-400"
-                />
-
+                <Search size={18} className="shrink-0 text-slate-400" />
                 <input
                   value={searchTerm}
                   onChange={(event) => {
@@ -1214,10 +1114,7 @@ export default function RouteManagement() {
                     }}
                     aria-label="Clear search"
                   >
-                    <X
-                      size={16}
-                      className="text-slate-400 hover:text-slate-700"
-                    />
+                    <X size={16} className="text-slate-400 hover:text-slate-700" />
                   </button>
                 )}
               </div>
@@ -1232,10 +1129,7 @@ export default function RouteManagement() {
                 className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"
               >
                 {STATUSES.map((status) => (
-                  <option
-                    key={status}
-                    value={status}
-                  >
+                  <option key={status} value={status}>
                     {status}
                   </option>
                 ))}
@@ -1244,57 +1138,40 @@ export default function RouteManagement() {
               <select
                 value={transportTypeFilter}
                 onChange={(event) => {
-                  setTransportTypeFilter(
-                    event.target.value,
-                  );
-
+                  setTransportTypeFilter(event.target.value);
                   setCurrentPage(1);
                 }}
                 aria-label="Filter by transport type"
                 className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700"
               >
-                <option value="">
-                  All transport types
-                </option>
-
+                <option value="">All transport types</option>
                 {data.transportTypes.map((type) => (
-                  <option
-                    key={type.id}
-                    value={type.id}
-                  >
+                  <option key={type.id} value={type.id}>
                     {type.name}
                   </option>
                 ))}
               </select>
 
-              {isAdmin &&
-                activeTab === "Transport Types" && (
-                  <button
-                    type="button"
-                    onClick={() => void openEditor()}
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#102E4D] px-4 text-sm font-semibold text-white hover:bg-[#19476D]"
-                  >
-                    <Plus size={16} />
-                    Add Type
-                  </button>
-                )}
+              {isAdmin && activeTab === "Transport Types" && (
+                <button
+                  type="button"
+                  onClick={() => void openEditor()}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#102E4D] px-4 text-sm font-semibold text-white hover:bg-[#19476D]"
+                >
+                  <Plus size={16} />
+                  Add Type
+                </button>
+              )}
             </div>
 
             {/* RECORD SUMMARY */}
-
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="font-bold text-slate-900">
-                  {activeTab === "All"
-                    ? "All Records"
-                    : activeTab}
+                  {activeTab === "All" ? "All Records" : activeTab}
                 </h4>
-
                 <p className="mt-1 text-xs text-slate-500">
-                  {scopedRows.length} matching{" "}
-                  {scopedRows.length === 1
-                    ? "record"
-                    : "records"}
+                  {scopedRows.length} matching {scopedRows.length === 1 ? "record" : "records"}
                 </p>
               </div>
 
@@ -1304,7 +1181,6 @@ export default function RouteManagement() {
             </div>
 
             {/* RECORD TABLE */}
-
             <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[820px] border-collapse text-left text-sm">
@@ -1313,19 +1189,15 @@ export default function RouteManagement() {
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Category
                       </th>
-
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Record
                       </th>
-
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Transport Type
                       </th>
-
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Status
                       </th>
-
                       <th className="px-5 py-4 text-center text-xs font-semibold uppercase tracking-wide">
                         Actions
                       </th>
@@ -1336,21 +1208,16 @@ export default function RouteManagement() {
                     {paginatedRows.length ? (
                       paginatedRows.map((row) => {
                         const category =
-                          row.entityType ===
-                          "transport_type"
+                          row.entityType === "transport_type"
                             ? "Transport Type"
                             : `${row.entityType[0].toUpperCase()}${row.entityType.slice(1)}`;
 
-                        const route = isRouteRecord(
-                          row.record,
-                        )
-                          ? row.record
-                          : null;
-
+                        const route = isRouteRecord(row.record) ? row.record : null;
                         const point: AdminTransitPointRecord | null =
-                          isTransitPointRecord(row.record)
-                            ? row.record
-                            : null;
+                          isTransitPointRecord(row.record) ? row.record : null;
+
+                        const isStandaloneLocation =
+                          row.entityType === "stop" || row.entityType === "terminal";
 
                         return (
                           <tr
@@ -1370,33 +1237,25 @@ export default function RouteManagement() {
 
                               {route && (
                                 <p className="mt-1 max-w-[360px] truncate text-xs text-slate-500">
-                                  {routeStopsSummary(route) ||
-                                    "No stops recorded"}
+                                  {routeStopsSummary(route) || "No stops recorded"}
                                 </p>
                               )}
 
                               {point && (
                                 <p className="mt-1 text-xs text-slate-500">
                                   {row.entityType === "stop"
-                                    ? point.stop_type ===
-                                      "train_station"
+                                    ? point.stop_type === "train_station"
                                       ? "Train station"
                                       : "Road stop"
                                     : "Terminal"}
                                 </p>
                               )}
 
-                              {row.entityType ===
-                                "transport_type" &&
-                                isTransportTypeRecord(
-                                  row.record,
-                                ) && (
+                              {row.entityType === "transport_type" &&
+                                isTransportTypeRecord(row.record) && (
                                   <span
                                     className="mt-1 inline-block h-3 w-8 rounded border border-slate-200"
-                                    style={{
-                                      backgroundColor:
-                                        row.record.color,
-                                    }}
+                                    style={{ backgroundColor: row.record.color }}
                                     aria-label="Transport type color"
                                   />
                                 )}
@@ -1404,10 +1263,7 @@ export default function RouteManagement() {
 
                             <td className="px-5 py-4">
                               <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700">
-                                {transportIcon(
-                                  row.transportTypeName,
-                                )}
-
+                                {transportIcon(row.transportTypeName)}
                                 {row.transportTypeName}
                               </span>
                             </td>
@@ -1448,88 +1304,73 @@ export default function RouteManagement() {
                                           onClick={() => void handleModeration(row, "approve")}
                                           className="inline-flex items-center gap-1 rounded-lg bg-green-50 px-2.5 py-2 text-xs font-semibold text-green-700 hover:bg-green-100 disabled:opacity-50"
                                         >
-                                          <Check size={13} /> Approve
+                                          <Check size={13} />
+                                          Approve
                                         </button>
                                       )}
+
                                       <button
                                         type="button"
                                         disabled={isMutating}
                                         onClick={() => void handleModeration(row, "reject")}
                                         className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                                       >
-                                        <Ban size={13} /> Reject
+                                        <Ban size={13} />
+                                        Reject
                                       </button>
                                     </>
                                   )}
 
-                                {role &&
-                                  row.entityType !==
-                                    "transport_type" &&
-                                  !row.isDeleted && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        disabled={isMutating}
-                                        onClick={() =>
-                                          void handleMapInformationAction(
-                                            row,
-                                            row.isActive
-                                              ? "mute"
-                                              : "unmute",
-                                          )
-                                        }
-                                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                                      >
-                                        {row.isActive
-                                          ? "Mute"
-                                          : "Unmute"}
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        disabled={isMutating}
-                                        onClick={() =>
-                                          void handleMapInformationAction(
-                                            row,
-                                            row.isBanned
-                                              ? "unban"
-                                              : "ban",
-                                          )
-                                        }
-                                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                                      >
-                                        {row.isBanned
-                                          ? "Unban"
-                                          : "Ban"}
-                                      </button>
-                                    </>
-                                  )}
-
-                                {isAdmin &&
-                                  row.entityType ===
-                                    "transport_type" && (
+                                {role && row.entityType !== "transport_type" && !row.isDeleted && (
+                                  <>
                                     <button
                                       type="button"
+                                      disabled={isMutating}
                                       onClick={() =>
-                                        void openEditor(row)
+                                        void handleMapInformationAction(
+                                          row,
+                                          row.isActive ? "mute" : "unmute",
+                                        )
                                       }
-                                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-[#102E4D] hover:text-[#102E4D]"
+                                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                                     >
-                                      <Pencil size={13} />
-                                      Edit
+                                      {row.isActive ? "Mute" : "Unmute"}
                                     </button>
-                                  )}
+
+                                    <button
+                                      type="button"
+                                      disabled={isMutating}
+                                      onClick={() =>
+                                        void handleMapInformationAction(
+                                          row,
+                                          row.isBanned ? "unban" : "ban",
+                                        )
+                                      }
+                                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                                    >
+                                      {row.isBanned ? "Unban" : "Ban"}
+                                    </button>
+                                  </>
+                                )}
+
+                                {isAdmin && row.entityType === "transport_type" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void openEditor(row)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-[#102E4D] hover:text-[#102E4D]"
+                                  >
+                                    <Pencil size={13} />
+                                    Edit
+                                  </button>
+                                )}
 
                                 {isAdmin &&
-                                  row.entityType !==
-                                    "transport_type" &&
+                                  row.entityType !== "transport_type" &&
                                   !row.isDeleted && (
                                     <>
                                       <button
                                         type="button"
-                                        onClick={() =>
-                                          void openEditor(row)
-                                        }
+                                        onClick={() => void openEditor(row)}
                                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-[#102E4D] hover:text-[#102E4D]"
                                       >
                                         <Pencil size={13} />
@@ -1538,29 +1379,8 @@ export default function RouteManagement() {
 
                                       <button
                                         type="button"
-                                        disabled={
-                                          isMutating ||
-                                          Boolean(
-                                            row.entityType === "route" &&
-                                            (
-                                              archiveRecoveryLoading ||
-                                              archiveRecoveryError ||
-                                              row.archiveRecovery?.archiveOperationId
-                                            ),
-                                          )
-                                        }
-                                        title={
-                                          row.entityType === "route" && row.archiveRecovery?.archiveOperationId
-                                            ? row.archiveRecovery.reason
-                                            : row.entityType === "route" && archiveRecoveryLoading
-                                              ? "Checking whether this route has an open archive recovery operation."
-                                              : row.entityType === "route" && archiveRecoveryError
-                                                ? archiveRecoveryError
-                                                : undefined
-                                        }
-                                        onClick={() =>
-                                          void handleArchive(row)
-                                        }
+                                        disabled={isMutating}
+                                        onClick={() => void handleArchive(row)}
                                         className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                                       >
                                         <Archive size={13} />
@@ -1569,71 +1389,38 @@ export default function RouteManagement() {
                                     </>
                                   )}
 
-
+                                {/* Deleted route: expose reinstatement only when the database confirms it is safe. */}
                                 {isAdmin &&
                                   row.entityType === "route" &&
-                                  !row.isDeleted &&
-                                  row.archiveRecovery?.archiveOperationId && (
-                                    row.archiveRecovery.canReconcile ? (
-                                      <button
-                                        type="button"
-                                        disabled={isMutating}
-                                        onClick={() => void handleReconcileRouteArchive(row)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
-                                      >
-                                        <CheckCircle2 size={13} />
-                                        Finalize recovery
-                                      </button>
-                                    ) : (
-                                      <span
-                                        className="max-w-[150px] cursor-help rounded-lg bg-amber-50 px-2.5 py-2 text-center text-[11px] font-semibold text-amber-800"
-                                        title={row.archiveRecovery.reason}
-                                      >
-                                        Manual review
-                                      </span>
-                                    )
+                                  row.isDeleted &&
+                                  row.archiveRecovery?.canReinstate && (
+                                    <button
+                                      type="button"
+                                      disabled={isMutating}
+                                      onClick={() => void handleReinstateRoute(row)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                                    >
+                                      <RotateCcw size={13} />
+                                      Re-instate
+                                    </button>
                                   )}
 
+                                {/* Deleted standalone location: expose reinstatement only when the database confirms it is safe. */}
                                 {isAdmin &&
-                                  row.entityType === "route" &&
-                                  row.isDeleted && (
-                                    row.archiveRecovery?.canReinstate ? (
-                                      <div className="flex flex-col items-start gap-1">
-                                        <button
-                                          type="button"
-                                          disabled={isMutating}
-                                          onClick={() => void handleReinstateRoute(row)}
-                                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
-                                        >
-                                          <RotateCcw size={13} />
-                                          Re-instate
-                                        </button>
-                                        {((row.archiveRecovery.changedLocationCount + row.archiveRecovery.missingLocationCount) > 0) && (
-                                          <span
-                                            className="max-w-[190px] text-[10px] leading-4 text-amber-700"
-                                            title={row.archiveRecovery.reason}
-                                          >
-                                            Some locations need manual review
-                                          </span>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <span
-                                        className="max-w-[150px] cursor-help rounded-lg bg-amber-50 px-2.5 py-2 text-center text-[11px] font-semibold text-amber-800"
-                                        title={
-                                          row.archiveRecovery?.reason ??
-                                          (archiveRecoveryLoading
-                                            ? "Checking archive recovery status."
-                                            : archiveRecoveryError ?? "Recovery status is unavailable; manual review is required.")
-                                        }
-                                      >
-                                       {archiveRecoveryLoading
-                                        ? "Checking recovery"
-                                        : archiveRecoveryError
-                                          ? "Recovery unavailable"
-                                          : "Manual review"}
-                                      </span>
-                                    )
+                                  isStandaloneLocation &&
+                                  row.isDeleted &&
+                                  row.standaloneArchiveRecovery?.canRestore && (
+                                    <button
+                                      type="button"
+                                      disabled={isMutating}
+                                      onClick={() =>
+                                        void handleReinstateStandaloneLocation(row)
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                                    >
+                                      <RotateCcw size={13} />
+                                      Re-instate
+                                    </button>
                                   )}
                               </div>
                             </td>
@@ -1642,10 +1429,7 @@ export default function RouteManagement() {
                       })
                     ) : (
                       <tr>
-                        <td
-                          colSpan={5}
-                          className="px-6 py-16 text-center"
-                        >
+                        <td colSpan={5} className="px-6 py-16 text-center">
                           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF1F8] text-[#102E4D]">
                             <RouteIcon size={25} />
                           </div>
@@ -1683,7 +1467,6 @@ export default function RouteManagement() {
             </div>
 
             {/* PAGINATION */}
-
             {scopedRows.length > 0 && (
               <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-slate-500">
@@ -1701,11 +1484,7 @@ export default function RouteManagement() {
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      setCurrentPage((page) =>
-                        Math.max(1, page - 1),
-                      )
-                    }
+                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
                     disabled={currentPage <= 1}
                     aria-label="Previous page"
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
@@ -1714,38 +1493,29 @@ export default function RouteManagement() {
                     Previous
                   </button>
 
-                  {Array.from(
-                    { length: totalPages },
-                    (_, index) => index + 1,
-                  ).map((page) => (
-                    <button
-                      key={page}
-                      type="button"
-                      onClick={() =>
-                        setCurrentPage(page)
-                      }
-                      aria-label={`Page ${page}`}
-                      aria-current={
-                        currentPage === page
-                          ? "page"
-                          : undefined
-                      }
-                      className={`min-w-10 rounded-lg px-3 py-2 text-sm font-semibold ${
-                        currentPage === page
-                          ? "bg-[#102E4D] text-white"
-                          : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
+                  {Array.from({ length: totalPages }, (_, index) => index + 1).map(
+                    (page) => (
+                      <button
+                        key={page}
+                        type="button"
+                        onClick={() => setCurrentPage(page)}
+                        aria-label={`Page ${page}`}
+                        aria-current={currentPage === page ? "page" : undefined}
+                        className={`min-w-10 rounded-lg px-3 py-2 text-sm font-semibold ${
+                          currentPage === page
+                            ? "bg-[#102E4D] text-white"
+                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {page}
+                      </button>
+                    ),
+                  )}
 
                   <button
                     type="button"
                     onClick={() =>
-                      setCurrentPage((page) =>
-                        Math.min(totalPages, page + 1),
-                      )
+                      setCurrentPage((page) => Math.min(totalPages, page + 1))
                     }
                     disabled={currentPage >= totalPages}
                     aria-label="Next page"
@@ -1759,9 +1529,8 @@ export default function RouteManagement() {
             )}
 
             <p className="mt-4 text-xs text-slate-400">
-              New routes, stops, and terminals are submitted
-              through Contributions. Archived records remain
-              stored for audit and recovery.
+              New routes, stops, and terminals are submitted through Contributions.
+              Archived records remain stored for audit and recovery.
             </p>
           </section>
 
@@ -1774,7 +1543,6 @@ export default function RouteManagement() {
       {/* =====================================================
           RECORD DETAILS DIALOG
       ====================================================== */}
-
       {selectedRow && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]">
           <section
@@ -1791,12 +1559,8 @@ export default function RouteManagement() {
                 >
                   Record Details
                 </h2>
-
                 <p className="mt-1 text-sm text-slate-500">
-                  {selectedRow.entityType.replace(
-                    "_",
-                    " ",
-                  )}
+                  {selectedRow.entityType.replace("_", " ")}
                 </p>
               </div>
 
@@ -1811,30 +1575,16 @@ export default function RouteManagement() {
             </div>
 
             <div className="space-y-4">
-              <Detail
-                label="Name"
-                value={selectedRow.name}
-              />
+              <Detail label="Name" value={selectedRow.name} />
+              <Detail label="Transport type" value={selectedRow.transportTypeName} />
+              <Detail label="Status" value={selectedRow.status} />
 
-              <Detail
-                label="Transport type"
-                value={selectedRow.transportTypeName}
-              />
-
-              <Detail
-                label="Status"
-                value={selectedRow.status}
-              />
-
-              {selectedRow.entityType !==
-                "transport_type" && (
+              {selectedRow.entityType !== "transport_type" && (
                 <RouteManagementMap
                   points={recordMapPoints(selectedRow)}
                   routeColor={
                     data.transportTypes.find(
-                      (type) =>
-                        type.id ===
-                        selectedRow.transportTypeId,
+                      (type) => type.id === selectedRow.transportTypeId,
                     )?.color ?? "#2563eb"
                   }
                 />
@@ -1845,8 +1595,7 @@ export default function RouteManagement() {
                   <Detail
                     label="Transport variant"
                     value={
-                      selectedRow.record
-                        .transport_variants?.code ??
+                      selectedRow.record.transport_variants?.code ??
                       "Unavailable"
                     }
                   />
@@ -1855,43 +1604,32 @@ export default function RouteManagement() {
                     <h3 className="mb-2 text-sm font-semibold text-slate-700">
                       Ordered stops
                     </h3>
-
                     <ol className="space-y-2">
-                      {selectedRow.record.route_stops.map(
-                        (stop) => (
-                          <li
-                            key={stop.id}
-                            className="rounded-lg bg-slate-50 px-3 py-2 text-sm"
-                          >
-                            {stop.stop_order}.{" "}
-                            {stop.terminals?.name ??
-                              stop.stops?.name ??
-                              "Point unavailable"}
-                          </li>
-                        ),
-                      )}
+                      {selectedRow.record.route_stops.map((stop) => (
+                        <li
+                          key={stop.id}
+                          className="rounded-lg bg-slate-50 px-3 py-2 text-sm"
+                        >
+                          {stop.stop_order}. {stop.terminals?.name ??
+                            stop.stops?.name ?? "Point unavailable"}
+                        </li>
+                      ))}
                     </ol>
                   </div>
                 </>
               )}
 
               {!isRouteRecord(selectedRow.record) &&
-                !isTransportTypeRecord(
-                  selectedRow.record,
-                ) && (
+                !isTransportTypeRecord(selectedRow.record) && (
                   <>
                     <p className="text-right text-xs text-slate-500">
-                      Coordinates:{" "}
-                      {selectedRow.record.latitude},{" "}
+                      Coordinates: {selectedRow.record.latitude},{" "}
                       {selectedRow.record.longitude}
                     </p>
-
                     {selectedRow.record.description && (
                       <Detail
                         label="Description"
-                        value={
-                          selectedRow.record.description
-                        }
+                        value={selectedRow.record.description}
                       />
                     )}
                   </>
@@ -1915,13 +1653,19 @@ export default function RouteManagement() {
                   </div>
 
                   {reviewImagesError && (
-                    <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    <p
+                      role="alert"
+                      className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                    >
                       {reviewImagesError}
                     </p>
                   )}
 
                   {reviewImagesLoading ? (
-                    <p role="status" className="mt-4 rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                    <p
+                      role="status"
+                      className="mt-4 rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500"
+                    >
                       Loading photographs and secure previews...
                     </p>
                   ) : reviewImages.length > 0 ? (
@@ -1932,11 +1676,11 @@ export default function RouteManagement() {
                           : null;
                         const parentAllowsImageApproval = Boolean(
                           pointRecord &&
-                          pointRecord.moderation_status === "approved" &&
-                          pointRecord.is_approved === true &&
-                          pointRecord.is_active === true &&
-                          pointRecord.is_banned !== true &&
-                          pointRecord.is_deleted !== true,
+                            pointRecord.moderation_status === "approved" &&
+                            pointRecord.is_approved === true &&
+                            pointRecord.is_active === true &&
+                            pointRecord.is_banned !== true &&
+                            pointRecord.is_deleted !== true,
                         );
 
                         return (
@@ -1957,29 +1701,34 @@ export default function RouteManagement() {
                     </p>
                   )}
 
-                  {role && selectedRow.moderationStatus === "pending" &&
-                    !selectedRow.isDeleted && !selectedRow.isBanned && (
-                    <div className="mt-5 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
-                      <button
-                        type="button"
-                        disabled={isMutating}
-                        onClick={() => void handleModeration(selectedRow, "reject")}
-                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                      >
-                        <Ban size={15} /> Reject submission
-                      </button>
-                      {selectedRow.isActive && (
+                  {role &&
+                    selectedRow.moderationStatus === "pending" &&
+                    !selectedRow.isDeleted &&
+                    !selectedRow.isBanned && (
+                      <div className="mt-5 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
                         <button
                           type="button"
                           disabled={isMutating}
-                          onClick={() => void handleModeration(selectedRow, "approve")}
-                          className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                          onClick={() => void handleModeration(selectedRow, "reject")}
+                          className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                         >
-                          <Check size={15} /> Approve submission
+                          <Ban size={15} />
+                          Reject submission
                         </button>
-                      )}
-                    </div>
-                  )}
+
+                        {selectedRow.isActive && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => void handleModeration(selectedRow, "approve")}
+                            className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                          >
+                            <Check size={15} />
+                            Approve submission
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </section>
               )}
 
@@ -1998,7 +1747,6 @@ export default function RouteManagement() {
       {/* =====================================================
           ROUTE CHANGE PROPOSAL REVIEW DIALOG
       ====================================================== */}
-
       {selectedProposal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-[2px] sm:p-5">
           <section
@@ -2009,13 +1757,17 @@ export default function RouteManagement() {
           >
             <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
               <div>
-                <h2 id="proposal-review-title" className="text-lg font-bold text-[#102E4D]">
+                <h2
+                  id="proposal-review-title"
+                  className="text-lg font-bold text-[#102E4D]"
+                >
                   Review route-change proposal #{selectedProposal.id}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   Inspect the complete proposed route sequence and photographs attached to each proposed point.
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => setSelectedProposal(null)}
@@ -2029,7 +1781,9 @@ export default function RouteManagement() {
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
               <RouteChangeProposalCard
                 proposal={selectedProposal}
-                route={data.routes.find((route) => route.id === selectedProposal.route_id)}
+                route={data.routes.find(
+                  (route) => route.id === selectedProposal.route_id,
+                )}
                 canModerate={role !== null}
                 isMutating={isMutating}
                 onModerate={handleRouteChangeProposalModeration}
@@ -2051,27 +1805,40 @@ export default function RouteManagement() {
                 </div>
 
                 {reviewImagesError && (
-                  <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                  >
                     {reviewImagesError}
                   </p>
                 )}
 
                 {reviewImagesLoading ? (
-                  <p role="status" className="mt-4 rounded-lg bg-slate-50 px-4 py-7 text-center text-sm text-slate-500">
+                  <p
+                    role="status"
+                    className="mt-4 rounded-lg bg-slate-50 px-4 py-7 text-center text-sm text-slate-500"
+                  >
                     Loading proposal photographs and secure previews...
                   </p>
-                ) : (
-                  reviewImages.length > 0 ? (
-                    <div className="mt-4 space-y-5">
-                      {proposalPoints(selectedProposal)
-                      .filter((point) => !point.is_removed_from_route && point.proposed_stop_order > 0)
+                ) : reviewImages.length > 0 ? (
+                  <div className="mt-4 space-y-5">
+                    {proposalPoints(selectedProposal)
+                      .filter(
+                        (point) =>
+                          !point.is_removed_from_route &&
+                          point.proposed_stop_order > 0,
+                      )
                       .map((point) => {
                         const pointImages = reviewImages.filter(
-                          (image) => image.proposalStopOrder === point.proposed_stop_order,
+                          (image) =>
+                            image.proposalStopOrder === point.proposed_stop_order,
                         );
 
                         return (
-                          <section key={`${selectedProposal.id}-photos-${point.proposed_stop_order}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+                          <section
+                            key={`${selectedProposal.id}-photos-${point.proposed_stop_order}`}
+                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
+                          >
                             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                               <div>
                                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -2085,7 +1852,8 @@ export default function RouteManagement() {
                                 </p>
                               </div>
                               <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">
-                                {pointImages.length} {pointImages.length === 1 ? "photo" : "photos"}
+                                {pointImages.length}{" "}
+                                {pointImages.length === 1 ? "photo" : "photos"}
                               </span>
                             </div>
 
@@ -2111,24 +1879,23 @@ export default function RouteManagement() {
                         );
                       })}
 
-                    {reviewImages.some((image) =>
-                      !proposalPoints(selectedProposal).some(
-                        (point) =>
-                          !point.is_removed_from_route &&
-                          point.proposed_stop_order === image.proposalStopOrder,
-                      ),
+                    {reviewImages.some(
+                      (image) =>
+                        !proposalPoints(selectedProposal).some(
+                          (point) =>
+                            !point.is_removed_from_route &&
+                            point.proposed_stop_order === image.proposalStopOrder,
+                        ),
                     ) && (
                       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                         Some photographs could not be matched to an active proposed point. Review the proposal data before approving it.
                       </p>
                     )}
-
-                    </div>
-                  ) : (
-                    <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-7 text-center text-sm text-slate-500">
-                      No photographs were submitted with this route-change proposal.
-                    </p>
-                  )
+                  </div>
+                ) : (
+                  <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-7 text-center text-sm text-slate-500">
+                    No photographs were submitted with this route-change proposal.
+                  </p>
                 )}
 
                 <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
@@ -2143,7 +1910,6 @@ export default function RouteManagement() {
       {/* =====================================================
           RECORD EDITOR DIALOG
       ====================================================== */}
-
       {editor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]">
           <section
@@ -2158,14 +1924,12 @@ export default function RouteManagement() {
                   id="record-editor-title"
                   className="text-xl font-bold text-[#102E4D]"
                 >
-                  {editor.entityType ===
-                  "transport_type"
+                  {editor.entityType === "transport_type"
                     ? editor.id === null
                       ? "Add Transport Type"
                       : "Edit Transport Type"
                     : `Edit ${editor.entityType}`}
                 </h2>
-
                 <p className="mt-1 text-sm text-slate-500">
                   Changes are authorized and audited by the server.
                 </p>
@@ -2191,48 +1955,31 @@ export default function RouteManagement() {
             ) : (
               <div className="space-y-4">
                 {/* NAME */}
-
                 <label className="block text-sm font-semibold text-slate-700">
                   Name
-
                   <input
                     value={editor.name}
                     onChange={(event) =>
-                      setEditor({
-                        ...editor,
-                        name: event.target.value,
-                      })
+                      setEditor({ ...editor, name: event.target.value })
                     }
-                    maxLength={
-                      editor.entityType === "route"
-                        ? 180
-                        : 120
-                    }
+                    maxLength={editor.entityType === "route" ? 180 : 120}
                     className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 px-3 font-normal outline-none focus:border-[#102E4D]"
                   />
                 </label>
 
                 {/* TRANSPORT TYPE COLOR */}
-
-                {editor.entityType ===
-                  "transport_type" && (
+                {editor.entityType === "transport_type" && (
                   <label className="block text-sm font-semibold text-slate-700">
                     Color
-
                     <input
                       type="color"
                       value={
-                        /^#[0-9A-Fa-f]{6}$/.test(
-                          editor.color,
-                        )
+                        /^#[0-9A-Fa-f]{6}$/.test(editor.color)
                           ? editor.color
                           : "#123456"
                       }
                       onChange={(event) =>
-                        setEditor({
-                          ...editor,
-                          color: event.target.value,
-                        })
+                        setEditor({ ...editor, color: event.target.value })
                       }
                       className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-2"
                     />
@@ -2240,16 +1987,12 @@ export default function RouteManagement() {
                 )}
 
                 {/* ROUTE EDITOR */}
-
                 {editor.entityType === "route" && (
                   <>
                     <label className="block text-sm font-semibold text-slate-700">
                       Transport type
-
                       <select
-                        value={
-                          editor.transportTypeId ?? ""
-                        }
+                        value={editor.transportTypeId ?? ""}
                         onChange={(event) => {
                           const nextId = event.target.value
                             ? Number(event.target.value)
@@ -2263,26 +2006,17 @@ export default function RouteManagement() {
                         }}
                         className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-normal"
                       >
-                        <option value="">
-                          Choose a type
-                        </option>
-
-                        {data.transportTypes.map(
-                          (type) => (
-                            <option
-                              key={type.id}
-                              value={type.id}
-                            >
-                              {type.name}
-                            </option>
-                          ),
-                        )}
+                        <option value="">Choose a type</option>
+                        {data.transportTypes.map((type) => (
+                          <option key={type.id} value={type.id}>
+                            {type.name}
+                          </option>
+                        ))}
                       </select>
                     </label>
 
                     <label className="block text-sm font-semibold text-slate-700">
                       Transport variant
-
                       <select
                         value={editor.variantId ?? ""}
                         onChange={(event) =>
@@ -2296,10 +2030,7 @@ export default function RouteManagement() {
                         disabled={!editor.transportTypeId}
                         className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-normal disabled:bg-slate-50"
                       >
-                        <option value="">
-                          Choose a variant
-                        </option>
-
+                        <option value="">Choose a variant</option>
                         {variants
                           .filter(
                             (variant) =>
@@ -2307,10 +2038,7 @@ export default function RouteManagement() {
                               editor.transportTypeId,
                           )
                           .map((variant) => (
-                            <option
-                              key={variant.id}
-                              value={variant.id}
-                            >
+                            <option key={variant.id} value={variant.id}>
                               {variant.name} ({variant.code})
                             </option>
                           ))}
@@ -2318,13 +2046,11 @@ export default function RouteManagement() {
                     </label>
 
                     {/* ORDERED ROUTE STOPS */}
-
                     <div>
                       <div className="mb-2 flex items-center justify-between">
                         <span className="text-sm font-semibold text-slate-700">
                           Ordered stops
                         </span>
-
                         <span className="text-xs text-slate-400">
                           {editor.stops.length} of 100
                         </span>
@@ -2333,31 +2059,17 @@ export default function RouteManagement() {
                       <div className="flex gap-2">
                         <select
                           value={pointToAdd}
-                          onChange={(event) =>
-                            setPointToAdd(
-                              event.target.value,
-                            )
-                          }
+                          onChange={(event) => setPointToAdd(event.target.value)}
                           aria-label="Choose stop or terminal"
                           className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm"
                         >
-                          <option value="">
-                            Add an approved stop or terminal
-                          </option>
-
+                          <option value="">Add an approved stop or terminal</option>
                           {availablePoints.map((point) => (
                             <option
-                              key={pointKey(
-                                point.kind,
-                                point.id,
-                              )}
-                              value={pointKey(
-                                point.kind,
-                                point.id,
-                              )}
+                              key={pointKey(point.kind, point.id)}
+                              value={pointKey(point.kind, point.id)}
                             >
-                              {point.name} ·{" "}
-                              {pointKindLabel(point)}
+                              {point.name} · {pointKindLabel(point)}
                             </option>
                           ))}
                         </select>
@@ -2373,96 +2085,69 @@ export default function RouteManagement() {
                       </div>
 
                       <ol className="mt-3 space-y-2">
-                        {editor.stops.map(
-                          (stop, index) => (
-                            <li
-                              key={`${stop.kind}-${stop.id}-${index}`}
-                              className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                            >
-                              <span className="flex-1">
-                                {index + 1}. {stop.name}{" "}
-                                <span className="text-xs text-slate-500">
-                                  ({stop.kindLabel})
-                                </span>
+                        {editor.stops.map((stop, index) => (
+                          <li
+                            key={`${stop.kind}-${stop.id}-${index}`}
+                            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                          >
+                            <span className="flex-1">
+                              {index + 1}. {stop.name}{" "}
+                              <span className="text-xs text-slate-500">
+                                ({stop.kindLabel})
                               </span>
+                            </span>
 
-                              <button
-                                type="button"
-                                aria-label={`Move ${stop.name} up`}
-                                disabled={index === 0}
-                                onClick={() => {
-                                  const items = [
-                                    ...editor.stops,
-                                  ];
+                            <button
+                              type="button"
+                              aria-label={`Move ${stop.name} up`}
+                              disabled={index === 0}
+                              onClick={() => {
+                                const items = [...editor.stops];
+                                [items[index - 1], items[index]] = [
+                                  items[index],
+                                  items[index - 1],
+                                ];
+                                setEditor({ ...editor, stops: items });
+                              }}
+                              className="rounded p-1 disabled:opacity-30"
+                            >
+                              <ChevronUp size={15} />
+                            </button>
 
-                                  [
-                                    items[index - 1],
-                                    items[index],
-                                  ] = [
-                                    items[index],
-                                    items[index - 1],
-                                  ];
+                            <button
+                              type="button"
+                              aria-label={`Move ${stop.name} down`}
+                              disabled={index === editor.stops.length - 1}
+                              onClick={() => {
+                                const items = [...editor.stops];
+                                [items[index + 1], items[index]] = [
+                                  items[index],
+                                  items[index + 1],
+                                ];
+                                setEditor({ ...editor, stops: items });
+                              }}
+                              className="rounded p-1 disabled:opacity-30"
+                            >
+                              <ChevronDown size={15} />
+                            </button>
 
-                                  setEditor({
-                                    ...editor,
-                                    stops: items,
-                                  });
-                                }}
-                                className="rounded p-1 disabled:opacity-30"
-                              >
-                                <ChevronUp size={15} />
-                              </button>
-
-                              <button
-                                type="button"
-                                aria-label={`Move ${stop.name} down`}
-                                disabled={
-                                  index ===
-                                  editor.stops.length - 1
-                                }
-                                onClick={() => {
-                                  const items = [
-                                    ...editor.stops,
-                                  ];
-
-                                  [
-                                    items[index + 1],
-                                    items[index],
-                                  ] = [
-                                    items[index],
-                                    items[index + 1],
-                                  ];
-
-                                  setEditor({
-                                    ...editor,
-                                    stops: items,
-                                  });
-                                }}
-                                className="rounded p-1 disabled:opacity-30"
-                              >
-                                <ChevronDown size={15} />
-                              </button>
-
-                              <button
-                                type="button"
-                                aria-label={`Remove ${stop.name}`}
-                                onClick={() =>
-                                  setEditor({
-                                    ...editor,
-                                    stops:
-                                      editor.stops.filter(
-                                        (_, stopIndex) =>
-                                          stopIndex !== index,
-                                      ),
-                                  })
-                                }
-                                className="rounded p-1 text-red-600"
-                              >
-                                <X size={15} />
-                              </button>
-                            </li>
-                          ),
-                        )}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${stop.name}`}
+                              onClick={() =>
+                                setEditor({
+                                  ...editor,
+                                  stops: editor.stops.filter(
+                                    (_, stopIndex) => stopIndex !== index,
+                                  ),
+                                })
+                              }
+                              className="rounded p-1 text-red-600"
+                            >
+                              <X size={15} />
+                            </button>
+                          </li>
+                        ))}
                       </ol>
                     </div>
 
@@ -2473,29 +2158,23 @@ export default function RouteManagement() {
                         onChange={(event) =>
                           setEditor({
                             ...editor,
-                            isActive:
-                              event.target.checked,
+                            isActive: event.target.checked,
                           })
                         }
                         className="h-4 w-4 accent-[#102E4D]"
                       />
-
                       Route is active
                     </label>
                   </>
                 )}
 
                 {/* STOP / TERMINAL TRANSPORT TYPE */}
-
                 {(editor.entityType === "stop" ||
                   editor.entityType === "terminal") && (
                   <label className="block text-sm font-semibold text-slate-700">
                     Transport type
-
                     <select
-                      value={
-                        editor.transportTypeId ?? ""
-                      }
+                      value={editor.transportTypeId ?? ""}
                       onChange={(event) =>
                         setEditor({
                           ...editor,
@@ -2506,15 +2185,9 @@ export default function RouteManagement() {
                       }
                       className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-normal"
                     >
-                      <option value="">
-                        Unassigned
-                      </option>
-
+                      <option value="">Unassigned</option>
                       {data.transportTypes.map((type) => (
-                        <option
-                          key={type.id}
-                          value={type.id}
-                        >
+                        <option key={type.id} value={type.id}>
                           {type.name}
                         </option>
                       ))}
@@ -2523,9 +2196,7 @@ export default function RouteManagement() {
                 )}
 
                 {/* MAP */}
-
-                {editor.entityType !==
-                  "transport_type" && (
+                {editor.entityType !== "transport_type" && (
                   <>
                     <RouteManagementMap
                       points={editorPoints}
@@ -2547,27 +2218,21 @@ export default function RouteManagement() {
                       }
                       routeColor={
                         data.transportTypes.find(
-                          (type) =>
-                            type.id ===
-                            editor.transportTypeId,
+                          (type) => type.id === editor.transportTypeId,
                         )?.color ?? "#2563eb"
                       }
                     />
 
                     {editorMapPosition && (
                       <p className="text-right text-xs text-slate-500">
-                        Selected coordinates:{" "}
-                        {editor.latitude},{" "}
-                        {editor.longitude}. Click or drag the
-                        marker to reposition; changes apply
-                        when saved.
+                        Selected coordinates: {editor.latitude}, {editor.longitude}.
+                        Click or drag the marker to reposition; changes apply when saved.
                       </p>
                     )}
                   </>
                 )}
 
                 {/* STOP / TERMINAL FIELDS */}
-
                 {(editor.entityType === "stop" ||
                   editor.entityType === "terminal") && (
                   <>
@@ -2575,46 +2240,33 @@ export default function RouteManagement() {
                       <>
                         <label className="block text-sm font-semibold text-slate-700">
                           Stop type
-
                           <select
                             value={editor.stopType}
                             onChange={(event) => {
-                              const stopType =
-                                event.target.value;
-
+                              const stopType = event.target.value;
                               if (
                                 stopType === "road_stop" ||
                                 stopType === "train_station"
                               ) {
-                                setEditor({
-                                  ...editor,
-                                  stopType,
-                                });
+                                setEditor({ ...editor, stopType });
                               }
                             }}
                             className="mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-normal"
                           >
-                            <option value="road_stop">
-                              Road stop
-                            </option>
-
-                            <option value="train_station">
-                              Train station
-                            </option>
+                            <option value="road_stop">Road stop</option>
+                            <option value="train_station">Train station</option>
                           </select>
                         </label>
 
                         <label className="block text-sm font-semibold text-slate-700">
                           Description
-
                           <textarea
                             value={editor.description}
                             maxLength={500}
                             onChange={(event) =>
                               setEditor({
                                 ...editor,
-                                description:
-                                  event.target.value,
+                                description: event.target.value,
                               })
                             }
                             rows={3}
@@ -2631,20 +2283,17 @@ export default function RouteManagement() {
                         onChange={(event) =>
                           setEditor({
                             ...editor,
-                            isActive:
-                              event.target.checked,
+                            isActive: event.target.checked,
                           })
                         }
                         className="h-4 w-4 accent-[#102E4D]"
                       />
-
                       Record is active
                     </label>
                   </>
                 )}
 
                 {/* EDITOR ERROR */}
-
                 {editorError && (
                   <p
                     role="alert"
@@ -2655,7 +2304,6 @@ export default function RouteManagement() {
                 )}
 
                 {/* EDITOR ACTIONS */}
-
                 <div className="flex justify-end gap-3 pt-2">
                   <button
                     type="button"
@@ -2664,18 +2312,13 @@ export default function RouteManagement() {
                   >
                     Cancel
                   </button>
-
                   <button
                     type="button"
                     onClick={() => void saveEditor()}
-                    disabled={
-                      isSaving || isEditorLoading
-                    }
+                    disabled={isSaving || isEditorLoading}
                     className="rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#19476D] disabled:opacity-50"
                   >
-                    {isSaving
-                      ? "Saving..."
-                      : "Save changes"}
+                    {isSaving ? "Saving..." : "Save changes"}
                   </button>
                 </div>
               </div>

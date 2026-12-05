@@ -3,6 +3,7 @@ import {
   archiveRouteManagementRecord,
   reinstateArchivedRoute,
   reconcileRestoredRouteArchive,
+  reinstateStandaloneLocation,
   moderateAdminMapImage,
   moderateRouteChangeProposal,
   moderateRouteManagementRecord,
@@ -14,6 +15,7 @@ import {
 import type { ManagementRow } from "../types";
 
 type UserRole = "admin" | "moderator" | null;
+
 interface UseRouteManagementActionsOptions {
   userId: string | null;
   role: UserRole;
@@ -70,7 +72,9 @@ export function useRouteManagementActions({
       setImageRefreshVersion((version) => version + 1);
     } catch (error: unknown) {
       setReviewImagesError(
-        error instanceof Error ? error.message : "Unable to moderate this photograph.",
+        error instanceof Error
+          ? error.message
+          : "Unable to moderate this photograph.",
       );
     } finally {
       setIsMutating(false);
@@ -81,11 +85,18 @@ export function useRouteManagementActions({
     row: ManagementRow,
     action: "approve" | "reject",
   ) => {
-    if (!userId || row.entityType === "transport_type" || row.moderationStatus !== "pending") return;
+    if (
+      !userId ||
+      row.entityType === "transport_type" ||
+      row.moderationStatus !== "pending"
+    ) {
+      return;
+    }
 
     const moderationNote = action === "reject"
       ? window.prompt("Optional rejection note (500 characters maximum):", "") ?? null
       : undefined;
+
     if (moderationNote === null) return;
     if (moderationNote !== undefined && moderationNote.length > 500) {
       setErrorMessage("Rejection notes must be 500 characters or fewer.");
@@ -105,7 +116,11 @@ export function useRouteManagementActions({
       setSelectedRow(null);
       refreshData();
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to update moderation status.");
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to update moderation status.",
+      );
     } finally {
       setIsMutating(false);
     }
@@ -130,7 +145,9 @@ export function useRouteManagementActions({
       !window.confirm(
         `Approve this route change proposal?\n\nThe existing route (ID ${proposal.route_id}) will be updated. Its route identity will remain the same.`,
       )
-    ) return;
+    ) {
+      return;
+    }
 
     const moderationNote = action === "reject"
       ? window.prompt("Optional rejection note (500 characters maximum):", "") ?? null
@@ -144,7 +161,12 @@ export function useRouteManagementActions({
     setIsMutating(true);
     setErrorMessage(null);
     try {
-      const result = await moderateRouteChangeProposal(userId, proposal.id, action, moderationNote);
+      const result = await moderateRouteChangeProposal(
+        userId,
+        proposal.id,
+        action,
+        moderationNote,
+      );
       if (result.status === "conflicted") {
         window.alert(
           "This proposal could not be applied because the route or one of its underlying records changed after the proposal was submitted.\n\nNo route changes were applied. The proposal has been marked as conflicted.",
@@ -157,7 +179,11 @@ export function useRouteManagementActions({
       setSelectedProposal(null);
       refreshData();
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to moderate the route change proposal.");
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to moderate the route change proposal.",
+      );
     } finally {
       setIsMutating(false);
     }
@@ -176,7 +202,11 @@ export function useRouteManagementActions({
       await moderateRouteManagementRecord(userId, row.entityType, row.id, action);
       refreshData();
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to update map information status.");
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to update map information status.",
+      );
     } finally {
       setIsMutating(false);
     }
@@ -191,7 +221,9 @@ export function useRouteManagementActions({
       row.entityType !== "route" ||
       !row.isDeleted ||
       !recovery?.canReinstate
-    ) return;
+    ) {
+      return;
+    }
 
     const reviewCount =
       recovery.changedLocationCount + recovery.missingLocationCount;
@@ -223,10 +255,10 @@ export function useRouteManagementActions({
       ) {
         window.alert(
           `Route reinstated.\n\n` +
-          `${result.restoredLocationCount} location(s) restored.\n` +
-          `${result.skippedChangedLocationCount} changed location(s) left untouched.\n` +
-          `${result.missingLocationCount} missing location(s) could not be restored.\n\n` +
-          "Review the skipped locations manually in Route Management.",
+            `${result.restoredLocationCount} location(s) restored.\n` +
+            `${result.skippedChangedLocationCount} changed location(s) left untouched.\n` +
+            `${result.missingLocationCount} missing location(s) could not be restored.\n\n` +
+            "Review the skipped locations manually in Route Management.",
         );
       }
     } catch (error: unknown) {
@@ -249,14 +281,18 @@ export function useRouteManagementActions({
       row.entityType !== "route" ||
       row.isDeleted ||
       !recovery?.canReconcile
-    ) return;
+    ) {
+      return;
+    }
 
     if (!window.confirm(
       `Finalize recovery history for "${row.name}"?\n\n` +
-      "The route and every location in this archive operation already match their exact original full-row snapshots. " +
-      "This action will only close the recovery tracking operation. It will not change the route, stops, or terminals.\n\n" +
-      "Afterward, the route can be archived again normally.",
-    )) return;
+        "The route and every location in this archive operation already match their exact original full-row snapshots. " +
+        "This action will only close the recovery tracking operation. It will not change the route, stops, or terminals.\n\n" +
+        "You can also archive the route again directly; the next archive will capture a fresh recovery baseline.",
+    )) {
+      return;
+    }
 
     setIsMutating(true);
     setErrorMessage(null);
@@ -266,8 +302,8 @@ export function useRouteManagementActions({
       refreshData();
       window.alert(
         `Recovery history finalized.\n\n` +
-        `${result.locationSnapshotCount} location snapshot(s) reconciled.\n` +
-        "No route, stop, or terminal data was changed.",
+          `${result.locationSnapshotCount} location snapshot(s) reconciled.\n` +
+          "No route, stop, or terminal data was changed.",
       );
     } catch (error: unknown) {
       setErrorMessage(
@@ -280,29 +316,123 @@ export function useRouteManagementActions({
     }
   };
 
-  const handleArchive = async (row: ManagementRow) => {
-    if (!userId || !isAdmin || row.entityType === "transport_type") return;
+  const handleReinstateStandaloneLocation = async (row: ManagementRow) => {
+    const recovery = row.standaloneArchiveRecovery;
+
     if (
-      row.entityType === "route" &&
-      !row.isDeleted &&
-      row.archiveRecovery?.archiveOperationId
+      !userId ||
+      !isAdmin ||
+      isMutating ||
+      (row.entityType !== "stop" && row.entityType !== "terminal") ||
+      !recovery
     ) {
-      setErrorMessage(
-        row.archiveRecovery.canReconcile
-          ? "Finalize this route's existing recovery history before archiving it again."
-          : row.archiveRecovery.reason,
-      );
       return;
     }
-    if (!window.confirm(`Archive "${row.name}"? This hides it without deleting its record.`)) return;
+
+    const canRestore = row.isDeleted && recovery.canRestore;
+    const canReconcile = !row.isDeleted && recovery.canReconcile;
+
+    if (!canRestore && !canReconcile) return;
+
+    const linkedRouteDetails = recovery.linkedRoutes.length
+      ? recovery.linkedRoutes
+          .map((route) => `• ${route.name} (ID ${route.id})`)
+          .join("\n")
+      : "No currently linked routes were found.";
+
+    const confirmation = canRestore
+      ? [
+          `Re-instate ${row.entityType} "${row.name}"?`,
+          "",
+          "The location will return to its exact pre-archive lifecycle state.",
+          "Its visibility may be restored across every route that currently references it.",
+          "",
+          `Linked routes (${recovery.linkedRouteCount}):`,
+          linkedRouteDetails,
+          "",
+          "Only lifecycle fields will be restored. Other record data will be preserved.",
+        ].join("\n")
+      : [
+          `Finalize recovery history for ${row.entityType} "${row.name}"?`,
+          "",
+          "This location already matches its exact original full-row snapshot.",
+          "Only the recovery tracking metadata will be finalized.",
+          "The stop or terminal itself will not be modified.",
+        ].join("\n");
+
+    if (!window.confirm(confirmation)) return;
+
+    setIsMutating(true);
+    setErrorMessage(null);
+    try {
+      const result = await reinstateStandaloneLocation(
+        userId,
+        row.entityType,
+        row.id,
+      );
+      setSelectedRow(null);
+      refreshData();
+
+      if (result.status === "reconciled") {
+        window.alert(
+          "Recovery history finalized.\n\n" +
+            "The location already matched its original record. " +
+            "No stop or terminal data was changed.",
+        );
+      }
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to reinstate the archived location.",
+      );
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleArchive = async (row: ManagementRow) => {
+    if (
+      !userId ||
+      !isAdmin ||
+      isMutating ||
+      row.entityType === "transport_type" ||
+      row.isDeleted
+    ) {
+      return;
+    }
+
+    const confirmation =
+      row.entityType === "route"
+        ? `Archive "${row.name}"? This hides it without deleting its record.`
+        : [
+            `Archive ${row.entityType} "${row.name}"?`,
+            "",
+            "This hides the location globally wherever it is linked. Its record will be retained.",
+            "",
+            `Currently linked routes (${row.linkedRoutes.length}):`,
+            row.linkedRoutes.length
+              ? row.linkedRoutes
+                  .map((route) => `• ${route.name} (ID ${route.id})`)
+                  .join("\n")
+              : "No linked routes were found in the current Route Management data.",
+            "",
+          ].join("\n");
+
+    if (!window.confirm(confirmation)) return;
 
     setIsMutating(true);
     setErrorMessage(null);
     try {
       await archiveRouteManagementRecord(userId, row.entityType, row.id);
+      setSelectedRow(null);
       refreshData();
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to archive the record.");
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to archive the record.",
+      );
     } finally {
       setIsMutating(false);
     }
@@ -316,5 +446,6 @@ export function useRouteManagementActions({
     handleArchive,
     handleReinstateRoute,
     handleReconcileRouteArchive,
+    handleReinstateStandaloneLocation,
   };
 }

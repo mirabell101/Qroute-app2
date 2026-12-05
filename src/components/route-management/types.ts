@@ -2,6 +2,7 @@ import { TABS } from "./constants";
 import type {
   AdminRouteRecord,
   AdminRouteArchiveRecoveryStatus,
+  AdminStandaloneLocationArchiveRecoveryStatus,
   AdminTransitPointRecord,
   AdminTransportTypeRecord,
   RouteManagementEntityType,
@@ -34,7 +35,21 @@ export interface ManagementRow {
   isActive: boolean;
   isBanned: boolean;
   isDeleted: boolean;
+
+  /** Recovery operation owned by a route archive. */
   archiveRecovery: AdminRouteArchiveRecoveryStatus | null;
+
+  /** Recovery operation owned by an independent stop/terminal archive. */
+  standaloneArchiveRecovery:
+    | AdminStandaloneLocationArchiveRecoveryStatus
+    | null;
+
+  /** Routes currently associated with this location. */
+  linkedRoutes: {
+    id: number;
+    name: string;
+  }[];
+
   record: RecordData;
 }
 
@@ -60,4 +75,3 @@ export interface EditorState {
   stopType: "road_stop" | "train_station";
   stops: EditableRouteStop[];
 }
-
