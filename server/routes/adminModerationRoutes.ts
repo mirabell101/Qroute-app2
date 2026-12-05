@@ -1,0 +1,870 @@
+import { Router, type Request, type Response } from "express";
+
+import {
+  deleteAdminPost,
+  getAdminCommunityPosts,
+  getAdminReports,
+  setCommunityPostVisibility,
+  updateAdminReportStatus,
+} from "../admin.ts";
+
+import {
+  getAdminMapImagesForLocation,
+  getAdminMapImagesForProposal,
+} from "../adminMapImages.ts";
+
+import {
+  getSupabaseAdminClient,
+  getSupabaseClientForAccessToken,
+} from "../supabaseClient.ts";
+
+import { publishApprovedMapImageById } from "../mapImagePublishing.ts";
+
+import {
+  downloadCommunityPhoto,
+  parsePhotoIndex,
+  resolvePhotoPath,
+  sendCommunityPhoto,
+} from "../communityPhotos.ts";
+
+import {
+  getAdminUserId,
+  getRequestBody,
+  getSingleRouteParam,
+  getVerifiedAdminContext,
+  parseRouteId,
+  parseUuid,
+  recordAdminAudit,
+  sendAdminError,
+} from "./adminRouteHelpers.ts";
+
+const router = Router();
+
+/**
+ * Handles SQL errors returned by public.moderate_map_image().
+ *
+ * The database function remains responsible for authorization,
+ * image eligibility, parent eligibility and transactional auditing.
+ */
+function sendMapImageModerationError(
+  res: Response,
+  error: unknown,
+): void {
+  const errorRecord = getRequestBody(error);
+
+  const code = errorRecord?.code;
+  const message = errorRecord?.message;
+
+  if (code === "42501") {
+    // These two cases are valid administrator requests,
+    // but their parent records are not yet eligible for
+    // individual image approval.
+    if (
+      message ===
+        "Approve the associated route-change proposal before approving its photographs." ||
+      message ===
+        "The associated stop or terminal is not approved and publicly available."
+    ) {
+      res.status(409).json({
+        success: false,
+        message:
+          typeof message === "string"
+            ? message
+            : "The associated location is not yet eligible for image approval.",
+      });
+
+      return;
+    }
+
+    res.status(403).json({
+      success: false,
+      message:
+        "You are not authorized to perform this image moderation action.",
+    });
+
+    return;
+  }
+
+  if (code === "P0002") {
+    res.status(404).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "The requested image was not found or is no longer available.",
+    });
+
+    return;
+  }
+
+  if (code === "40001") {
+    res.status(409).json({
+      success: false,
+      message:
+        "The image or its associated location changed during moderation. Refresh the review and try again.",
+    });
+
+    return;
+  }
+
+  if (
+    code === "22023" ||
+    code === "23514"
+  ) {
+    res.status(400).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "The requested image moderation action is invalid.",
+    });
+
+    return;
+  }
+
+  sendAdminError(
+    res,
+    error,
+    "Unable to moderate the map image.",
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Map Images: standalone stop / terminal photographs
+// -----------------------------------------------------------------------------
+//
+// GET /api/admin/map-images/locations/:entityType/:id
+//
+// The returned records contain:
+// - Image metadata.
+// - Moderation state.
+// - Contributor ID.
+// - A short-lived signed URL from private Storage.
+//
+// Proposal-associated photographs are deliberately excluded.
+//
+// The authenticated administrator client is used so the existing
+// map_images and Storage RLS policies remain active.
+//
+// Deleted images are omitted from this review response.
+//
+
+router.get(
+  "/map-images/locations/:entityType/:id",
+  async (req: Request, res: Response) => {
+    const locationType = getSingleRouteParam(req.params.entityType);
+    const id = parseRouteId(req.params.id);
+
+    if (
+      id === null ||
+      (
+        locationType !== "terminal" &&
+        locationType !== "stop"
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid location type and ID are required.",
+      });
+
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const images = await getAdminMapImagesForLocation(
+        getSupabaseClientForAccessToken(
+          context.accessToken,
+        ),
+        locationType,
+        id,
+      );
+
+      res.json({
+        success: true,
+        images,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load the location photographs.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Map Images: route-change proposal photographs
+// -----------------------------------------------------------------------------
+//
+// GET /api/admin/map-images/proposals/:id
+//
+// Returns photographs specifically attached to the selected
+// route-change proposal.
+//
+// Proposal point order is preserved in the response so the
+// frontend can group photographs under their corresponding
+// proposed route locations.
+//
+// Independent photographs attached to existing stops or
+// terminals are never included.
+//
+
+router.get(
+  "/map-images/proposals/:id",
+  async (req: Request, res: Response) => {
+    const proposalId = parseRouteId(req.params.id);
+
+    if (proposalId === null) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid route-change proposal ID is required.",
+      });
+
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const images = await getAdminMapImagesForProposal(
+        getSupabaseClientForAccessToken(
+          context.accessToken,
+        ),
+        proposalId,
+      );
+
+      res.json({
+        success: true,
+        images,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load route proposal photographs.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Map Images: individual image moderation
+// -----------------------------------------------------------------------------
+//
+// POST /api/admin/map-images/:id/moderation
+//
+// Request:
+//
+// {
+//   "action": "approve" | "reject",
+//   "moderation_note": "Optional note"
+// }
+//
+// The database RPC is authoritative for:
+// - Administrator authorization.
+// - Image ownership and parent association.
+// - Pending-image eligibility.
+// - Location eligibility.
+// - Proposal eligibility.
+// - Moderation state updates.
+// - Reviewer identity and timestamp.
+// - Transactional audit insertion.
+//
+// Do NOT use the service-role client for this RPC.
+// Do NOT insert a separate audit event here.
+//
+// Public Storage publication is handled separately after
+// a successful database approval.
+//
+
+router.post(
+  "/map-images/:id/moderation",
+  async (req: Request, res: Response) => {
+    const imageId = parseRouteId(req.params.id);
+    const body = getRequestBody(req.body);
+
+    const action = body?.action;
+    const moderationNote = body?.moderation_note;
+
+    if (
+      imageId === null ||
+      !body ||
+      (
+        action !== "approve" &&
+        action !== "reject"
+      ) ||
+      Object.keys(body).some(
+        (key) =>
+          !["action", "moderation_note"].includes(key),
+      ) ||
+      (
+        moderationNote !== undefined &&
+        moderationNote !== null &&
+        (
+          typeof moderationNote !== "string" ||
+          moderationNote.length > 500
+        )
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid image ID, moderation action, and optional moderation note are required.",
+      });
+
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      const { data, error } =
+        await getSupabaseClientForAccessToken(
+          context.accessToken,
+        ).rpc("moderate_map_image", {
+          p_image_id: imageId,
+          p_action: action,
+          p_moderation_note:
+            typeof moderationNote === "string"
+              ? moderationNote.trim()
+              : null,
+        });
+
+      if (error) throw error;
+
+      // The authenticated moderation RPC remains authoritative for approval,
+      // parent eligibility, reviewer identity, and transactional auditing.
+      // Only after it succeeds do we use the privileged server client to copy
+      // an approved image to the public bucket and finalize its public path.
+      const publication =
+        action === "approve"
+          ? await publishApprovedMapImageById(
+              getSupabaseAdminClient(),
+              imageId,
+            )
+          : null;
+
+      res.setHeader("Cache-Control", "no-store");
+
+      res.json({
+        success: true,
+        result: data,
+        ...(publication ? { publication } : {}),
+      });
+    } catch (error: unknown) {
+      sendMapImageModerationError(res, error);
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Map Images: retry public publication
+// -----------------------------------------------------------------------------
+//
+// POST /api/admin/map-images/:id/publication/retry
+//
+// This endpoint is protected by the router-wide requireAuth and
+// requireAdmin middleware. The publication helper only selects
+// already-approved, active images that have not yet been published.
+// The database publication RPC revalidates the image and its parent
+// before writing public_storage_path.
+//
+// This is intended for retrying a transient Storage-copy or
+// publication-finalization failure. It does not change moderation
+// state and does not create another moderation audit event.
+
+router.post(
+  "/map-images/:id/publication/retry",
+  async (req: Request, res: Response) => {
+    const imageId = parseRouteId(req.params.id);
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    if (imageId === null) {
+      res.status(400).json({
+        success: false,
+        message: "A valid map-image ID is required.",
+      });
+      return;
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const publication = await publishApprovedMapImageById(
+        getSupabaseAdminClient(),
+        imageId,
+      );
+
+      res.json({
+        success: true,
+        publication,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to retry map-image publication.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Community posts
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/posts",
+  async (_req: Request, res: Response) => {
+    try {
+      const posts = await getAdminCommunityPosts(
+        getSupabaseAdminClient(),
+      );
+
+      res.json({
+        success: true,
+        posts,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load community posts.",
+      );
+    }
+  },
+);
+
+
+/**
+ * Returns the current moderation state for one exact community post.
+ *
+ * This is separate from GET /posts so the Reports page can inspect old
+ * reported posts even when they are outside the administrator list limit.
+ */
+router.get(
+  "/posts/:id/moderation-state",
+  async (req: Request, res: Response) => {
+    const postId = parseUuid(req.params.id);
+
+    if (!postId) {
+      res.status(400).json({
+        success: false,
+        message: "A valid community post ID is required.",
+      });
+      return;
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const { data: post, error } = await getSupabaseAdminClient()
+        .from("community_posts")
+        .select("id, is_hidden")
+        .eq("id", postId)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!post) {
+        res.status(404).json({
+          success: false,
+          message: "The reported community post no longer exists.",
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        post: {
+          id: post.id,
+          isHidden: post.is_hidden,
+        },
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load the reported post's moderation state.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Reports
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/reports",
+  async (_req: Request, res: Response) => {
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      const reports = await getAdminReports(
+        getSupabaseClientForAccessToken(
+          context.accessToken,
+        ),
+      );
+
+      res.json({
+        success: true,
+        reports,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load community reports.",
+      );
+    }
+  },
+);
+
+router.patch(
+  "/reports/:id",
+  async (req: Request, res: Response) => {
+    const id = parseRouteId(req.params.id);
+    const body = getRequestBody(req.body);
+
+    const status = body?.status;
+
+    if (
+      id === null ||
+      (
+        status !== "Pending" &&
+        status !== "Reviewed" &&
+        status !== "Dismissed"
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid report id and status are required.",
+      });
+
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      const statusUpdate = await updateAdminReportStatus(
+        getSupabaseClientForAccessToken(context.accessToken),
+        id,
+        status,
+      );
+
+      const updatedCount = statusUpdate.updatedReportIds.length;
+
+      if (updatedCount > 0) {
+        await recordAdminAudit({
+          adminUserId: context.adminUserId,
+          categoryKey: "report_management",
+          actionKey: "report_status_updated",
+          actionTitle: "Report status updated",
+          description:
+            status === "Reviewed" && updatedCount > 1
+              ? `Marked ${updatedCount} pending reports for the same ${statusUpdate.targetType} as Reviewed.`
+              : `Changed report #${id} status to ${status}.`,
+          targetType: "report",
+          targetId: String(id),
+          targetLabel: `Report #${id}`,
+          metadata: {
+            reportId: id,
+            newStatus: status,
+            targetType: statusUpdate.targetType,
+            targetId: statusUpdate.targetId,
+            updatedReportIds: statusUpdate.updatedReportIds,
+            updatedReportCount: updatedCount,
+          },
+        });
+      }
+
+      res.json({
+        success: true,
+        updatedReportIds: statusUpdate.updatedReportIds,
+        updatedCount,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to update the community report.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Community post deletion
+// -----------------------------------------------------------------------------
+
+router.delete(
+  "/posts/:id",
+  async (req: Request, res: Response) => {
+    const id = getSingleRouteParam(req.params.id);
+
+    if (id === null) {
+      res.status(400).json({
+        success: false,
+        message: "Post id is required.",
+      });
+
+      return;
+    }
+
+    const adminUserId = getAdminUserId(res);
+
+    if (!adminUserId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+
+      return;
+    }
+
+    try {
+      await deleteAdminPost(
+        getSupabaseAdminClient(),
+        id,
+      );
+
+      await recordAdminAudit({
+        adminUserId,
+        categoryKey: "moderation",
+        actionKey: "community_post_deleted",
+        actionTitle: "Community post deleted",
+        description: `Deleted community post ${id}.`,
+        targetType: "community_post",
+        targetId: id,
+        targetLabel: `Post ${id}`,
+        metadata: {
+          postId: id,
+          deletionType: "permanent",
+        },
+      });
+
+      res.json({
+        success: true,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to delete the community post.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Protected community-post photo access
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/posts/:postId/photos/:photoIndex",
+  async (req: Request, res: Response) => {
+    const postId = parseUuid(req.params.postId);
+    const photoIndexParam = getSingleRouteParam(
+      req.params.photoIndex,
+    );
+    const photoIndex =
+      photoIndexParam === null
+        ? null
+        : parsePhotoIndex(photoIndexParam);
+
+    res.setHeader("Cache-Control", "no-store");
+
+    if (!postId || photoIndex === null) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid post id and photo index are required.",
+      });
+
+      return;
+    }
+
+    try {
+      const { data: post, error } =
+        await getSupabaseAdminClient()
+          .from("community_posts")
+          .select("photo_paths")
+          .eq("id", postId)
+          .maybeSingle();
+
+      if (error) throw error;
+
+      if (!post) {
+        res.status(404).json({
+          success: false,
+          message: "Post not found.",
+        });
+
+        return;
+      }
+
+      const photoPath = resolvePhotoPath(
+        post.photo_paths,
+        photoIndex,
+      );
+
+      if (!photoPath) {
+        res.status(404).json({
+          success: false,
+          message: "Photo not found.",
+        });
+
+        return;
+      }
+
+      const photo = await downloadCommunityPhoto(
+        getSupabaseAdminClient(),
+        photoPath,
+      );
+
+      sendCommunityPhoto(
+        res,
+        photo.bytes,
+        photo.contentType,
+      );
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load the community post photo.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Community-post visibility
+// -----------------------------------------------------------------------------
+
+
+router.patch(
+  "/posts/:id/visibility",
+  async (req: Request, res: Response) => {
+    const postId = parseUuid(req.params.id);
+    const body = getRequestBody(req.body);
+
+    const isHidden = body?.isHidden;
+    const source = body?.source;
+
+    if (
+      !postId ||
+      typeof isHidden !== "boolean" ||
+      (
+        source !== undefined &&
+        source !== "reports_management"
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid post id, boolean isHidden value, and supported source are required.",
+      });
+
+      return;
+    }
+
+    const adminUserId = getAdminUserId(res);
+
+    if (!adminUserId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+
+      return;
+    }
+
+    try {
+      if (source === "reports_management") {
+        // Reports Management uses the transactional database RPC.
+        const { data, error } = await getSupabaseAdminClient().rpc(
+          "admin_set_reported_post_visibility",
+          {
+            p_post_id: postId,
+            p_is_hidden: isHidden,
+            p_admin_user_id: adminUserId,
+          },
+        );
+
+        if (error) throw error;
+
+        const rpcResult = data as { success?: boolean } | null;
+
+        if (rpcResult?.success !== true) {
+          throw new Error(
+            "Reports Management did not return a successful post visibility result.",
+          );
+        }
+      } else {
+        // Preserve the original Post Management behavior.
+        await setCommunityPostVisibility(
+          getSupabaseAdminClient(),
+          postId,
+          isHidden,
+        );
+
+        await recordAdminAudit({
+          adminUserId,
+          categoryKey: "moderation",
+          actionKey: isHidden
+            ? "community_post_hidden"
+            : "community_post_unhidden",
+          actionTitle: isHidden
+            ? "Community post hidden"
+            : "Community post restored",
+          description:
+            `${isHidden ? "Hid" : "Restored"} community post ${postId}.`,
+          targetType: "community_post",
+          targetId: postId,
+          targetLabel: `Post ${postId}`,
+          metadata: {
+            postId,
+            isHidden,
+          },
+        });
+      }
+
+      res.json({
+        success: true,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to update the community post visibility.",
+      );
+    }
+  },
+);
+
+
+export default router;
