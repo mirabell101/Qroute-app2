@@ -289,18 +289,8 @@ export default function Notifications() {
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1100px] p-5 sm:p-8 lg:p-10">
+        <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           <section className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-2xl font-bold text-slate-900 sm:text-3xl">
-                Admin Notifications
-              </h3>
-
-              <p className="mt-2 text-sm text-slate-500">
-                Review moderation events created when a post reaches the report
-                threshold.
-              </p>
-            </div>
 
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
