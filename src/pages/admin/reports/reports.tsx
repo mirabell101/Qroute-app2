@@ -18,6 +18,8 @@ import {
 } from "@/lib/admin/reports";
 
 import {
+  applyAdminMapReportTargetAction,
+  getAdminMapReportTargetManagementState,
   getAdminMapReports,
   updateAdminMapReportStatus,
 } from "@/lib/admin/mapReports";
@@ -33,6 +35,8 @@ import { applyAdminUserRestriction } from "@/lib/admin/users";
 import type {
   AdminMapReportRecord,
   AdminMapReportStatus,
+  AdminMapReportTargetAction,
+  AdminMapReportTargetManagementState,
   AdminMapReportTargetType,
   AdminReportRecord,
   AdminUserRestrictionPayload,
@@ -219,6 +223,16 @@ export default function Reports() {
   const [mapUpdateError, setMapUpdateError] = useState<string | null>(null);
   const [mapUpdateNotice, setMapUpdateNotice] = useState<string | null>(null);
   const [mapAdminNote, setMapAdminNote] = useState("");
+  const [mapTargetManagement, setMapTargetManagement] =
+    useState<AdminMapReportTargetManagementState | null>(null);
+  const [isMapTargetManagementLoading, setIsMapTargetManagementLoading] =
+    useState(false);
+  const [mapTargetManagementError, setMapTargetManagementError] =
+    useState<string | null>(null);
+  const [mapTargetManagementRetryCount, setMapTargetManagementRetryCount] =
+    useState(0);
+  const [isApplyingMapTargetAction, setIsApplyingMapTargetAction] =
+    useState(false);
 
   // ---------------------------------------------------------------------------
   // Shared page state.
@@ -318,6 +332,50 @@ export default function Reports() {
       active = false;
     };
   }, [userId, mapRetryCount]);
+
+  const selectedMapReportId = selectedMapReport?.id ?? null;
+
+  // Load live target state and report-linked action history whenever a Map
+  // Report is opened. Closing and reopening therefore always reloads history
+  // from the database rather than relying on modal-local state.
+  useEffect(() => {
+    let active = true;
+
+    setMapTargetManagement(null);
+    setMapTargetManagementError(null);
+    setIsMapTargetManagementLoading(false);
+
+    if (!userId || selectedMapReportId === null) {
+      return () => {
+        active = false;
+      };
+    }
+
+    setIsMapTargetManagementLoading(true);
+
+    void getAdminMapReportTargetManagementState(userId, selectedMapReportId)
+      .then((state) => {
+        if (!active) return;
+        setMapTargetManagement(state);
+        setMapTargetManagementError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setMapTargetManagement(null);
+        setMapTargetManagementError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load the reported target's current state.",
+        );
+      })
+      .finally(() => {
+        if (active) setIsMapTargetManagementLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, selectedMapReportId, mapTargetManagementRetryCount]);
 
   const selectedReportId = selectedReport?.id ?? null;
   const selectedReportPostId = selectedReport?.postId ?? null;
@@ -673,23 +731,119 @@ export default function Reports() {
     }
   }
 
-  // Map Report review updates only the selected Map Report. It never uses the
-  // Community Reports grouped status endpoint.
+  // Map Report target actions and status updates are report-specific. They
+  // never use the Community Reports grouped status endpoint.
   function openMapReportDetails(report: AdminMapReportRecord) {
     setSelectedReport(null);
     setSelectedMapReport(report);
-    setMapAdminNote(report.adminNote ?? "");
+    setMapAdminNote("");
     setMapUpdateError(null);
     setMapUpdateNotice(null);
+    setMapTargetManagement(null);
+    setMapTargetManagementError(null);
   }
 
   function closeMapReportDetails() {
-    if (isUpdatingMapReport) return;
+    if (isUpdatingMapReport || isApplyingMapTargetAction) return;
 
     setSelectedMapReport(null);
     setMapAdminNote("");
     setMapUpdateError(null);
     setMapUpdateNotice(null);
+    setMapTargetManagement(null);
+    setMapTargetManagementError(null);
+  }
+
+  async function handleApplyMapReportTargetAction() {
+    if (!userId || !selectedMapReport) {
+      setMapUpdateError("The selected Map Report is unavailable.");
+      return;
+    }
+
+    if (
+      selectedMapReport.status !== "Pending" ||
+      !mapTargetManagement ||
+      mapTargetManagement.reportId !== selectedMapReport.id ||
+      mapTargetManagement.reportStatus !== "Pending"
+    ) {
+      setMapUpdateError(
+        "The current target-management state is not ready. Refresh the report details and try again.",
+      );
+      return;
+    }
+
+    const action: AdminMapReportTargetAction | null =
+      mapTargetManagement.availableAction;
+
+    if (action !== "archive" && action !== "reinstate") {
+      setMapUpdateError(
+        "No Archive or Re-instate action is currently available for this target.",
+      );
+      return;
+    }
+
+    const normalizedNote = mapAdminNote.trim();
+    if (!normalizedNote) {
+      setMapUpdateError(
+        "Enter an administrator note before archiving or reinstating the reported target.",
+      );
+      return;
+    }
+
+    if (normalizedNote.length > 2000) {
+      setMapUpdateError(
+        "The administrator note must not exceed 2000 characters.",
+      );
+      return;
+    }
+
+    const reportId = selectedMapReport.id;
+    setIsApplyingMapTargetAction(true);
+    setMapUpdateError(null);
+    setMapUpdateNotice(null);
+    setMapTargetManagementError(null);
+
+    try {
+      const result = await applyAdminMapReportTargetAction(
+        userId,
+        reportId,
+        action,
+        normalizedNote,
+      );
+
+      // The target action, note, audit entry, and notifications have already
+      // committed. It does not change this Map Report's Pending status.
+      setMapAdminNote("");
+      const actionLabel = action === "archive" ? "archived" : "re-instated";
+      const recipientLabel =
+        result.notificationRecipientCount === 1 ? "reporter" : "reporters";
+      setMapUpdateNotice(
+        `The reported target was ${actionLabel}. ${result.notificationRecipientCount} eligible ${recipientLabel} notified. The Map Report remains Pending until you Confirm or Dismiss it.`,
+      );
+
+      try {
+        const refreshedState = await getAdminMapReportTargetManagementState(
+          userId,
+          reportId,
+        );
+        setMapTargetManagement(refreshedState);
+      } catch {
+        // Do not leave a stale Archive/Re-instate button visible after a
+        // successful action if the state refresh temporarily fails.
+        setMapTargetManagement(null);
+        setMapTargetManagementError(
+          "The target action succeeded, but its current state and history could not be refreshed. Close and reopen this report to reload them.",
+        );
+      }
+    } catch (error: unknown) {
+      setMapUpdateError(
+        error instanceof Error
+          ? error.message
+          : "Unable to apply the target action.",
+      );
+    } finally {
+      setIsApplyingMapTargetAction(false);
+    }
   }
 
   async function handleUpdateMapReportStatus(
@@ -705,6 +859,21 @@ export default function Reports() {
       return;
     }
 
+    if (
+      status === "Reviewed" &&
+      (
+        !mapTargetManagement ||
+        mapTargetManagement.reportId !== selectedMapReport.id ||
+        mapTargetManagement.reportStatus !== "Pending" ||
+        !mapTargetManagement.canConfirm
+      )
+    ) {
+      setMapUpdateError(
+        "This Map Report can only be confirmed after a successful Archive or Re-instate action has been recorded for this exact report.",
+      );
+      return;
+    }
+
     const normalizedNote = mapAdminNote.trim();
 
     if (normalizedNote.length > 2000) {
@@ -714,7 +883,15 @@ export default function Reports() {
       return;
     }
 
+    if (status === "Dismissed" && !normalizedNote) {
+      setMapUpdateError(
+        "Enter an administrator note before dismissing this Map Report.",
+      );
+      return;
+    }
+
     const reportId = selectedMapReport.id;
+    const savedAdminNote = status === "Dismissed" ? normalizedNote : null;
 
     setIsUpdatingMapReport(true);
     setMapUpdateError(null);
@@ -725,13 +902,13 @@ export default function Reports() {
         userId,
         reportId,
         status,
-        normalizedNote || null,
+        savedAdminNote,
       );
 
       const optimisticallyUpdatedReport: AdminMapReportRecord = {
         ...selectedMapReport,
         status,
-        adminNote: normalizedNote || null,
+        adminNote: savedAdminNote,
       };
 
       setMapReports((currentReports) =>
@@ -740,12 +917,24 @@ export default function Reports() {
         ),
       );
       setSelectedMapReport(optimisticallyUpdatedReport);
+      setMapTargetManagement((currentState) =>
+        currentState?.reportId === reportId
+          ? {
+              ...currentState,
+              reportStatus: status,
+              availableAction: null,
+              canConfirm: false,
+            }
+          : currentState,
+      );
+      setMapAdminNote("");
       setMapUpdateNotice(
-        `Map Report #${reportId} marked ${status.toLowerCase()}.`,
+        status === "Reviewed"
+          ? `Map Report #${reportId} confirmed.`
+          : `Map Report #${reportId} dismissed.`,
       );
 
-      // Refresh the record so reviewed_by, reviewed_at, and updated_at reflect
-      // the values actually written by the database.
+      // Refresh reviewer identity, timestamp, and the persisted report note.
       try {
         const refreshedReports = await getAdminMapReports(userId);
         setMapReports(refreshedReports);
@@ -760,11 +949,12 @@ export default function Reports() {
               ? refreshedSelectedReport
               : currentReport,
           );
-          setMapAdminNote(refreshedSelectedReport.adminNote ?? "");
         }
       } catch {
         setMapUpdateNotice(
-          `Map Report #${reportId} was updated successfully. Reviewer metadata could not be refreshed.`,
+          status === "Reviewed"
+            ? `Map Report #${reportId} was confirmed successfully. Reviewer metadata could not be refreshed.`
+            : `Map Report #${reportId} was dismissed successfully. Reviewer metadata could not be refreshed.`,
         );
       }
     } catch (error: unknown) {
@@ -799,7 +989,7 @@ export default function Reports() {
   }
 
   function handleReportTabChange(tab: ReportTab) {
-    if (isUpdating || isUpdatingMapReport) return;
+    if (isUpdating || isUpdatingMapReport || isApplyingMapTargetAction) return;
 
     setActiveReportTab(tab);
     setSelectedReport(null);
@@ -1031,7 +1221,7 @@ export default function Reports() {
             <button
               type="button"
               aria-pressed={activeReportTab === "community"}
-              disabled={isUpdating || isUpdatingMapReport}
+              disabled={isUpdating || isUpdatingMapReport || isApplyingMapTargetAction}
               onClick={() => handleReportTabChange("community")}
               className={`inline-flex items-center gap-2 rounded-xl border px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
                 activeReportTab === "community"
@@ -1057,7 +1247,7 @@ export default function Reports() {
             <button
               type="button"
               aria-pressed={activeReportTab === "map"}
-              disabled={isUpdating || isUpdatingMapReport}
+              disabled={isUpdating || isUpdatingMapReport || isApplyingMapTargetAction}
               onClick={() => handleReportTabChange("map")}
               className={`inline-flex items-center gap-2 rounded-xl border px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
                 activeReportTab === "map"
@@ -2015,7 +2205,7 @@ export default function Reports() {
               <button
                 type="button"
                 aria-label="Close Map Report details"
-                disabled={isUpdatingMapReport}
+                disabled={isUpdatingMapReport || isApplyingMapTargetAction}
                 onClick={closeMapReportDetails}
                 className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
               >
@@ -2117,7 +2307,162 @@ export default function Reports() {
                 </div>
               )}
 
-              {/* Optional administrator note for pending reports */}
+              {/* Target management is restricted to Archive / Re-instate only. */}
+              <section className="rounded-xl border border-slate-200 bg-white p-4">
+                <div>
+                  <h4 className="font-semibold text-[#102E4D]">
+                    Target Management
+                  </h4>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    Manage only the exact route, stop, or terminal associated with this report. Archive or Re-instate is applied immediately and does not change the report status.
+                  </p>
+                </div>
+
+                {isMapTargetManagementLoading ? (
+                  <p className="mt-4 text-sm text-slate-500">
+                    Loading current target state and action history...
+                  </p>
+                ) : mapTargetManagementError ? (
+                  <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                    <p role="alert" className="text-sm text-amber-800">
+                      {mapTargetManagementError}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={isApplyingMapTargetAction || isUpdatingMapReport}
+                      onClick={() => setMapTargetManagementRetryCount((count) => count + 1)}
+                      className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Retry target state
+                    </button>
+                  </div>
+                ) : mapTargetManagement ? (
+                  <div className="mt-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#F4F8FC] p-3">
+                      <div className="min-w-0">
+                        <p className="text-xs text-slate-500">Current target</p>
+                        <p className="mt-1 break-words text-sm font-semibold text-[#102E4D]">
+                          {mapTargetManagement.targetName || getMapReportTargetLabel(selectedMapReport)}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          !mapTargetManagement.targetExists
+                            ? "bg-slate-100 text-slate-600"
+                            : mapTargetManagement.isArchived
+                              ? "bg-amber-50 text-amber-800"
+                              : "bg-green-50 text-green-700"
+                        }`}
+                      >
+                        {!mapTargetManagement.targetExists
+                          ? "Missing"
+                          : mapTargetManagement.isArchived
+                            ? "Archived"
+                            : "Active"}
+                      </span>
+                    </div>
+
+                    {selectedMapReport.status === "Pending" &&
+                    mapTargetManagement.reportStatus === "Pending" &&
+                    mapTargetManagement.availableAction === "archive" ? (
+                      <button
+                        type="button"
+                        disabled={
+                          isApplyingMapTargetAction ||
+                          isUpdatingMapReport ||
+                          !mapAdminNote.trim()
+                        }
+                        onClick={() => void handleApplyMapReportTargetAction()}
+                        className="inline-flex items-center justify-center rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#19476D] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isApplyingMapTargetAction ? "Archiving..." : "Archive"}
+                      </button>
+                    ) : selectedMapReport.status === "Pending" &&
+                      mapTargetManagement.reportStatus === "Pending" &&
+                      mapTargetManagement.availableAction === "reinstate" ? (
+                      <button
+                        type="button"
+                        disabled={
+                          isApplyingMapTargetAction ||
+                          isUpdatingMapReport ||
+                          !mapAdminNote.trim()
+                        }
+                        onClick={() => void handleApplyMapReportTargetAction()}
+                        className="inline-flex items-center justify-center rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#19476D] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isApplyingMapTargetAction ? "Re-instating..." : "Re-instate"}
+                      </button>
+                    ) : selectedMapReport.status !== "Pending" ||
+                      mapTargetManagement.reportStatus !== "Pending" ? (
+                      <p className="text-sm text-slate-500">
+                        This report is no longer pending, so target actions are unavailable.
+                      </p>
+                    ) : !mapTargetManagement.targetExists ? (
+                      <p className="text-sm text-slate-500">
+                        No target action is available because this target record no longer exists.
+                      </p>
+                    ) : mapTargetManagement.isArchived ? (
+                      <p className="text-sm text-slate-500">
+                        Re-instate is unavailable because the existing archive-recovery checks do not currently permit a safe restoration.
+                      </p>
+                    ) : (
+                      <p className="text-sm text-slate-500">
+                        No target action is currently available.
+                      </p>
+                    )}
+
+                    <div className="border-t border-slate-100 pt-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <h5 className="text-sm font-semibold text-[#102E4D]">
+                          Target action history
+                        </h5>
+                        <span className="text-xs text-slate-400">
+                          {mapTargetManagement.actionHistory.length} {mapTargetManagement.actionHistory.length === 1 ? "action" : "actions"}
+                        </span>
+                      </div>
+
+                      {mapTargetManagement.actionHistory.length === 0 ? (
+                        <p className="mt-3 text-sm text-slate-500">
+                          No Archive or Re-instate actions have been recorded for this report.
+                        </p>
+                      ) : (
+                        <ol className="mt-3 space-y-3">
+                          {mapTargetManagement.actionHistory.map((historyItem) => (
+                            <li
+                              key={historyItem.actionId}
+                              className="rounded-lg border border-slate-200 p-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-sm font-semibold text-[#102E4D]">
+                                  {historyItem.action === "archive" ? "Archived" : "Re-instated"}
+                                </p>
+                                <p className="text-xs text-slate-400">
+                                  {formatMapReportDate(historyItem.performedAt)}
+                                </p>
+                              </div>
+                              <p className="mt-1 text-xs text-slate-500">
+                                By {historyItem.adminDisplayName}
+                              </p>
+                              <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-600">
+                                {historyItem.adminNote}
+                              </p>
+                              <p className="mt-2 text-[11px] text-slate-400">
+                                {historyItem.notificationRecipientCount} eligible {historyItem.notificationRecipientCount === 1 ? "reporter" : "reporters"} notified
+                              </p>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-slate-500">
+                    Target state has not been loaded.
+                  </p>
+                )}
+              </section>
+
+              {/* One note field is reused for target actions and Dismiss. */}
               {selectedMapReport.status === "Pending" && (
                 <div>
                   <label
@@ -2126,7 +2471,7 @@ export default function Reports() {
                   >
                     Administrator note
                     <span className="ml-1 font-normal normal-case text-slate-400">
-                      (Optional)
+                      (Required for Archive/Re-instate or Dismiss)
                     </span>
                   </label>
                   <textarea
@@ -2135,12 +2480,15 @@ export default function Reports() {
                     onChange={(event) => setMapAdminNote(event.target.value)}
                     maxLength={2000}
                     rows={4}
-                    disabled={isUpdatingMapReport}
-                    placeholder="Add an internal note about this review decision."
+                    disabled={isUpdatingMapReport || isApplyingMapTargetAction}
+                    placeholder="Explain why the reported target is being archived/re-instated, or why this report is being dismissed."
                     className="mt-2 w-full resize-y rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#102E4D] focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
                   />
                   <p className="mt-1 text-right text-[11px] text-slate-400">
                     {mapAdminNote.length}/2000 characters
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    A target action is committed immediately with this note. Closing without Confirm or Dismiss leaves the Map Report Pending; its target-action history is retained.
                   </p>
                 </div>
               )}
@@ -2165,7 +2513,7 @@ export default function Reports() {
 
               {selectedMapReport.status === "Pending" && (
                 <p className="text-xs leading-5 text-slate-500">
-                  Reviewing or dismissing this Map Report affects only this report. Other reports submitted about the same route, stop, or terminal will remain unchanged.
+                  Confirm or Dismiss changes only this Map Report. Other reports submitted about the same route, stop, or terminal remain unchanged. Confirm becomes available after a successful target action is recorded for this exact report.
                 </p>
               )}
             </div>
@@ -2174,7 +2522,7 @@ export default function Reports() {
             <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
               <button
                 type="button"
-                disabled={isUpdatingMapReport}
+                disabled={isUpdatingMapReport || isApplyingMapTargetAction}
                 onClick={closeMapReportDetails}
                 className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
               >
@@ -2185,7 +2533,11 @@ export default function Reports() {
                 <>
                   <button
                     type="button"
-                    disabled={isUpdatingMapReport}
+                    disabled={
+                      isUpdatingMapReport ||
+                      isApplyingMapTargetAction ||
+                      !mapAdminNote.trim()
+                    }
                     onClick={() =>
                       void handleUpdateMapReportStatus("Dismissed")
                     }
@@ -2196,14 +2548,20 @@ export default function Reports() {
 
                   <button
                     type="button"
-                    disabled={isUpdatingMapReport}
+                    disabled={
+                      isUpdatingMapReport ||
+                      isApplyingMapTargetAction ||
+                      isMapTargetManagementLoading ||
+                      !mapTargetManagement?.canConfirm ||
+                      mapTargetManagement.reportId !== selectedMapReport.id
+                    }
                     onClick={() =>
                       void handleUpdateMapReportStatus("Reviewed")
                     }
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#19476D] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <CheckCircle2 size={16} />
-                    {isUpdatingMapReport ? "Updating..." : "Mark Reviewed"}
+                    {isUpdatingMapReport ? "Confirming..." : "Confirm"}
                   </button>
                 </>
               )}

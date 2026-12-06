@@ -1,33 +1,31 @@
 import { Router, type Request, type Response } from "express";
-
 import {
   deleteAdminPost,
   getAdminCommunityPosts,
   getAdminReports,
   setCommunityPostVisibility,
   updateAdminReportStatus,
-  getAdminMapReports,
 } from "../admin.ts";
-
+import {
+  getAdminMapReports,
+  getAdminMapReportTargetManagementState,
+  applyAdminMapReportTargetAction,
+} from "../admin/mapReports.ts";
 import {
   getAdminMapImagesForLocation,
   getAdminMapImagesForProposal,
 } from "../adminMapImages.ts";
-
 import {
   getSupabaseAdminClient,
   getSupabaseClientForAccessToken,
 } from "../supabaseClient.ts";
-
 import { publishApprovedMapImageById } from "../mapImagePublishing.ts";
-
 import {
   downloadCommunityPhoto,
   parsePhotoIndex,
   resolvePhotoPath,
   sendCommunityPhoto,
 } from "../communityPhotos.ts";
-
 import {
   getAdminUserId,
   getRequestBody,
@@ -38,9 +36,7 @@ import {
   recordAdminAudit,
   sendAdminError,
 } from "./adminRouteHelpers.ts";
-
 const router = Router();
-
 /**
  * Handles SQL errors returned by public.moderate_map_image().
  *
@@ -52,19 +48,17 @@ function sendMapImageModerationError(
   error: unknown,
 ): void {
   const errorRecord = getRequestBody(error);
-
   const code = errorRecord?.code;
   const message = errorRecord?.message;
-
   if (code === "42501") {
     // These two cases are valid administrator requests,
     // but their parent records are not yet eligible for
     // individual image approval.
     if (
       message ===
-        "Approve the associated route-change proposal before approving its photographs." ||
+      "Approve the associated route-change proposal before approving its photographs." ||
       message ===
-        "The associated stop or terminal is not approved and publicly available."
+      "The associated stop or terminal is not approved and publicly available."
     ) {
       res.status(409).json({
         success: false,
@@ -73,19 +67,15 @@ function sendMapImageModerationError(
             ? message
             : "The associated location is not yet eligible for image approval.",
       });
-
       return;
     }
-
     res.status(403).json({
       success: false,
       message:
         "You are not authorized to perform this image moderation action.",
     });
-
     return;
   }
-
   if (code === "P0002") {
     res.status(404).json({
       success: false,
@@ -94,20 +84,16 @@ function sendMapImageModerationError(
           ? message
           : "The requested image was not found or is no longer available.",
     });
-
     return;
   }
-
   if (code === "40001") {
     res.status(409).json({
       success: false,
       message:
         "The image or its associated location changed during moderation. Refresh the review and try again.",
     });
-
     return;
   }
-
   if (
     code === "22023" ||
     code === "23514"
@@ -119,17 +105,14 @@ function sendMapImageModerationError(
           ? message
           : "The requested image moderation action is invalid.",
     });
-
     return;
   }
-
   sendAdminError(
     res,
     error,
     "Unable to moderate the map image.",
   );
 }
-
 // -----------------------------------------------------------------------------
 // Map Images: standalone stop / terminal photographs
 // -----------------------------------------------------------------------------
@@ -149,13 +132,11 @@ function sendMapImageModerationError(
 //
 // Deleted images are omitted from this review response.
 //
-
 router.get(
   "/map-images/locations/:entityType/:id",
   async (req: Request, res: Response) => {
     const locationType = getSingleRouteParam(req.params.entityType);
     const id = parseRouteId(req.params.id);
-
     if (
       id === null ||
       (
@@ -168,16 +149,11 @@ router.get(
         message:
           "A valid location type and ID are required.",
       });
-
       return;
     }
-
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
     res.setHeader("Cache-Control", "no-store");
-
     try {
       const images = await getAdminMapImagesForLocation(
         getSupabaseClientForAccessToken(
@@ -186,7 +162,6 @@ router.get(
         locationType,
         id,
       );
-
       res.json({
         success: true,
         images,
@@ -200,7 +175,6 @@ router.get(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Map Images: route-change proposal photographs
 // -----------------------------------------------------------------------------
@@ -217,28 +191,21 @@ router.get(
 // Independent photographs attached to existing stops or
 // terminals are never included.
 //
-
 router.get(
   "/map-images/proposals/:id",
   async (req: Request, res: Response) => {
     const proposalId = parseRouteId(req.params.id);
-
     if (proposalId === null) {
       res.status(400).json({
         success: false,
         message:
           "A valid route-change proposal ID is required.",
       });
-
       return;
     }
-
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
     res.setHeader("Cache-Control", "no-store");
-
     try {
       const images = await getAdminMapImagesForProposal(
         getSupabaseClientForAccessToken(
@@ -246,7 +213,6 @@ router.get(
         ),
         proposalId,
       );
-
       res.json({
         success: true,
         images,
@@ -260,7 +226,6 @@ router.get(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Map Images: individual image moderation
 // -----------------------------------------------------------------------------
@@ -290,16 +255,13 @@ router.get(
 // Public Storage publication is handled separately after
 // a successful database approval.
 //
-
 router.post(
   "/map-images/:id/moderation",
   async (req: Request, res: Response) => {
     const imageId = parseRouteId(req.params.id);
     const body = getRequestBody(req.body);
-
     const action = body?.action;
     const moderationNote = body?.moderation_note;
-
     if (
       imageId === null ||
       !body ||
@@ -325,14 +287,10 @@ router.post(
         message:
           "A valid image ID, moderation action, and optional moderation note are required.",
       });
-
       return;
     }
-
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
     try {
       const { data, error } =
         await getSupabaseClientForAccessToken(
@@ -345,9 +303,7 @@ router.post(
               ? moderationNote.trim()
               : null,
         });
-
       if (error) throw error;
-
       // The authenticated moderation RPC remains authoritative for approval,
       // parent eligibility, reviewer identity, and transactional auditing.
       // Only after it succeeds do we use the privileged server client to copy
@@ -355,13 +311,11 @@ router.post(
       const publication =
         action === "approve"
           ? await publishApprovedMapImageById(
-              getSupabaseAdminClient(),
-              imageId,
-            )
+            getSupabaseAdminClient(),
+            imageId,
+          )
           : null;
-
       res.setHeader("Cache-Control", "no-store");
-
       res.json({
         success: true,
         result: data,
@@ -372,7 +326,6 @@ router.post(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Map Images: retry public publication
 // -----------------------------------------------------------------------------
@@ -388,15 +341,12 @@ router.post(
 // This is intended for retrying a transient Storage-copy or
 // publication-finalization failure. It does not change moderation
 // state and does not create another moderation audit event.
-
 router.post(
   "/map-images/:id/publication/retry",
   async (req: Request, res: Response) => {
     const imageId = parseRouteId(req.params.id);
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
     if (imageId === null) {
       res.status(400).json({
         success: false,
@@ -404,15 +354,12 @@ router.post(
       });
       return;
     }
-
     res.setHeader("Cache-Control", "no-store");
-
     try {
       const publication = await publishApprovedMapImageById(
         getSupabaseAdminClient(),
         imageId,
       );
-
       res.json({
         success: true,
         publication,
@@ -426,11 +373,9 @@ router.post(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Community posts
 // -----------------------------------------------------------------------------
-
 router.get(
   "/posts",
   async (_req: Request, res: Response) => {
@@ -438,7 +383,6 @@ router.get(
       const posts = await getAdminCommunityPosts(
         getSupabaseAdminClient(),
       );
-
       res.json({
         success: true,
         posts,
@@ -452,16 +396,13 @@ router.get(
     }
   },
 );
-
 function sendMapReportStatusError(
   res: Response,
   error: unknown,
 ): void {
   const errorRecord = getRequestBody(error);
-
   const code = errorRecord?.code;
   const message = errorRecord?.message;
-
   if (code === "42501") {
     res.status(403).json({
       success: false,
@@ -469,36 +410,32 @@ function sendMapReportStatusError(
     });
     return;
   }
-
   if (code === "P0002") {
     res.status(404).json({
       success: false,
-      message:
-        typeof message === "string"
-          ? message
-          : "Map report not found.",
+      message: typeof message === "string" ? message : "Map report not found.",
     });
     return;
   }
-
   if (code === "22023") {
     res.status(400).json({
+      success: false,
+      message: typeof message === "string" ? message : "Invalid Map Report operation.",
+    });
+    return;
+  }
+  if (code === "55000" || code === "40001") {
+    res.status(409).json({
       success: false,
       message:
         typeof message === "string"
           ? message
-          : "Invalid map report status update.",
+          : "The reported target or report state changed. Refresh and try again.",
     });
     return;
   }
-
-  sendAdminError(
-    res,
-    error,
-    "Unable to update the map report and write its audit entry.",
-  );
+  sendAdminError(res, error, "Unable to complete the Map Report operation.");
 }
-
 /**
  * Returns the current moderation state for one exact community post.
  *
@@ -509,7 +446,6 @@ router.get(
   "/posts/:id/moderation-state",
   async (req: Request, res: Response) => {
     const postId = parseUuid(req.params.id);
-
     if (!postId) {
       res.status(400).json({
         success: false,
@@ -517,18 +453,14 @@ router.get(
       });
       return;
     }
-
     res.setHeader("Cache-Control", "no-store");
-
     try {
       const { data: post, error } = await getSupabaseAdminClient()
         .from("community_posts")
         .select("id, is_hidden")
         .eq("id", postId)
         .maybeSingle();
-
       if (error) throw error;
-
       if (!post) {
         res.status(404).json({
           success: false,
@@ -536,7 +468,6 @@ router.get(
         });
         return;
       }
-
       res.json({
         success: true,
         post: {
@@ -553,25 +484,20 @@ router.get(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Reports
 // -----------------------------------------------------------------------------
-
 router.get(
   "/reports",
   async (_req: Request, res: Response) => {
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
     try {
       const reports = await getAdminReports(
         getSupabaseClientForAccessToken(
           context.accessToken,
         ),
       );
-
       res.json({
         success: true,
         reports,
@@ -585,15 +511,12 @@ router.get(
     }
   },
 );
-
 router.patch(
   "/reports/:id",
   async (req: Request, res: Response) => {
     const id = parseRouteId(req.params.id);
     const body = getRequestBody(req.body);
-
     const status = body?.status;
-
     if (
       id === null ||
       (
@@ -607,23 +530,17 @@ router.patch(
         message:
           "A valid report id and status are required.",
       });
-
       return;
     }
-
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
     try {
       const statusUpdate = await updateAdminReportStatus(
         getSupabaseClientForAccessToken(context.accessToken),
         id,
         status,
       );
-
       const updatedCount = statusUpdate.updatedReportIds.length;
-
       if (updatedCount > 0) {
         await recordAdminAudit({
           adminUserId: context.adminUserId,
@@ -647,7 +564,6 @@ router.patch(
           },
         });
       }
-
       res.json({
         success: true,
         updatedReportIds: statusUpdate.updatedReportIds,
@@ -662,42 +578,33 @@ router.patch(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Community post deletion
 // -----------------------------------------------------------------------------
-
 router.delete(
   "/posts/:id",
   async (req: Request, res: Response) => {
     const id = getSingleRouteParam(req.params.id);
-
     if (id === null) {
       res.status(400).json({
         success: false,
         message: "Post id is required.",
       });
-
       return;
     }
-
     const adminUserId = getAdminUserId(res);
-
     if (!adminUserId) {
       res.status(401).json({
         success: false,
         message: "Authentication required.",
       });
-
       return;
     }
-
     try {
       await deleteAdminPost(
         getSupabaseAdminClient(),
         id,
       );
-
       await recordAdminAudit({
         adminUserId,
         categoryKey: "moderation",
@@ -712,7 +619,6 @@ router.delete(
           deletionType: "permanent",
         },
       });
-
       res.json({
         success: true,
       });
@@ -725,11 +631,9 @@ router.delete(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Protected community-post photo access
 // -----------------------------------------------------------------------------
-
 router.get(
   "/posts/:postId/photos/:photoIndex",
   async (req: Request, res: Response) => {
@@ -741,19 +645,15 @@ router.get(
       photoIndexParam === null
         ? null
         : parsePhotoIndex(photoIndexParam);
-
     res.setHeader("Cache-Control", "no-store");
-
     if (!postId || photoIndex === null) {
       res.status(400).json({
         success: false,
         message:
           "A valid post id and photo index are required.",
       });
-
       return;
     }
-
     try {
       const { data: post, error } =
         await getSupabaseAdminClient()
@@ -761,37 +661,29 @@ router.get(
           .select("photo_paths")
           .eq("id", postId)
           .maybeSingle();
-
       if (error) throw error;
-
       if (!post) {
         res.status(404).json({
           success: false,
           message: "Post not found.",
         });
-
         return;
       }
-
       const photoPath = resolvePhotoPath(
         post.photo_paths,
         photoIndex,
       );
-
       if (!photoPath) {
         res.status(404).json({
           success: false,
           message: "Photo not found.",
         });
-
         return;
       }
-
       const photo = await downloadCommunityPhoto(
         getSupabaseAdminClient(),
         photoPath,
       );
-
       sendCommunityPhoto(
         res,
         photo.bytes,
@@ -806,21 +698,16 @@ router.get(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Community-post visibility
 // -----------------------------------------------------------------------------
-
-
 router.patch(
   "/posts/:id/visibility",
   async (req: Request, res: Response) => {
     const postId = parseUuid(req.params.id);
     const body = getRequestBody(req.body);
-
     const isHidden = body?.isHidden;
     const source = body?.source;
-
     if (
       !postId ||
       typeof isHidden !== "boolean" ||
@@ -834,21 +721,16 @@ router.patch(
         message:
           "A valid post id, boolean isHidden value, and supported source are required.",
       });
-
       return;
     }
-
     const adminUserId = getAdminUserId(res);
-
     if (!adminUserId) {
       res.status(401).json({
         success: false,
         message: "Authentication required.",
       });
-
       return;
     }
-
     try {
       if (source === "reports_management") {
         // Reports Management uses the transactional database RPC.
@@ -860,11 +742,8 @@ router.patch(
             p_admin_user_id: adminUserId,
           },
         );
-
         if (error) throw error;
-
-        const rpcResult = data as { success?: boolean } | null;
-
+        const rpcResult = data as { success?: boolean; } | null;
         if (rpcResult?.success !== true) {
           throw new Error(
             "Reports Management did not return a successful post visibility result.",
@@ -877,7 +756,6 @@ router.patch(
           postId,
           isHidden,
         );
-
         await recordAdminAudit({
           adminUserId,
           categoryKey: "moderation",
@@ -898,7 +776,6 @@ router.patch(
           },
         });
       }
-
       res.json({
         success: true,
       });
@@ -911,118 +788,167 @@ router.patch(
     }
   },
 );
-
 // -----------------------------------------------------------------------------
 // Map Reports: administrator retrieval
 // -----------------------------------------------------------------------------
-
 router.get(
   "/map-reports",
   async (_req: Request, res: Response) => {
     if (!getVerifiedAdminContext(res)) return;
-
     res.setHeader("Cache-Control", "no-store");
-
     try {
-      const reports = await getAdminMapReports(
-        getSupabaseAdminClient(),
-      );
-
+      // The list loader uses the trusted backend client for the complete queue.
+      const reports = await getAdminMapReports(getSupabaseAdminClient());
       res.json({
         success: true,
         reports,
       });
     } catch (error: unknown) {
-      sendAdminError(
-        res,
-        error,
-        "Unable to load map reports.",
-      );
+      sendAdminError(res, error, "Unable to load map reports.");
     }
   },
 );
-
-
 // -----------------------------------------------------------------------------
-// Map Reports: status moderation
+// Map Reports: exact target-management state and action history
 // -----------------------------------------------------------------------------
-
+router.get(
+  "/map-reports/:id/target-management",
+  async (req: Request, res: Response) => {
+    const reportId = parseRouteId(req.params.id);
+    if (reportId === null) {
+      res.status(400).json({
+        success: false,
+        message: "A valid map report ID is required.",
+      });
+      return;
+    }
+    const context = getVerifiedAdminContext(res);
+    if (!context) return;
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      // The RPC depends on auth.uid(); never use the service-role client here.
+      const state = await getAdminMapReportTargetManagementState(
+        getSupabaseClientForAccessToken(context.accessToken),
+        reportId,
+      );
+      res.json({
+        success: true,
+        state,
+      });
+    } catch (error: unknown) {
+      sendMapReportStatusError(res, error);
+    }
+  },
+);
+// -----------------------------------------------------------------------------
+// Map Reports: immediate Archive / Re-instate action
+// -----------------------------------------------------------------------------
+router.post(
+  "/map-reports/:id/target-actions",
+  async (req: Request, res: Response) => {
+    const reportId = parseRouteId(req.params.id);
+    const body = getRequestBody(req.body);
+    const action = body?.action;
+    const adminNoteInput = body?.adminNote;
+    const adminNote =
+      typeof adminNoteInput === "string" ? adminNoteInput.trim() : "";
+    if (
+      reportId === null ||
+      !body ||
+      (action !== "archive" && action !== "reinstate") ||
+      typeof adminNoteInput !== "string" ||
+      !adminNote ||
+      adminNote.length > 2000 ||
+      Object.keys(body).some((key) => !["action", "adminNote"].includes(key))
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid map report ID, Archive/Re-instate action, and nonblank administrator note of no more than 2000 characters are required.",
+      });
+      return;
+    }
+    const context = getVerifiedAdminContext(res);
+    if (!context) return;
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      // This authenticated RPC performs the lifecycle change, persistent
+      // action-history insert, audit entry, and notifications atomically.
+      const result = await applyAdminMapReportTargetAction(
+        getSupabaseClientForAccessToken(context.accessToken),
+        reportId,
+        action,
+        adminNote,
+      );
+      res.json({
+        success: true,
+        result,
+      });
+    } catch (error: unknown) {
+      sendMapReportStatusError(res, error);
+    }
+  },
+);
+// -----------------------------------------------------------------------------
+// Map Reports: Confirm / Dismiss status moderation
+// -----------------------------------------------------------------------------
 router.patch(
   "/map-reports/:id",
   async (req: Request, res: Response) => {
     const reportId = parseRouteId(req.params.id);
     const body = getRequestBody(req.body);
-
     const status = body?.status;
     const adminNoteInput = body?.adminNote;
-
     const adminNote =
       typeof adminNoteInput === "string"
         ? adminNoteInput.trim() || null
         : null;
-
     if (
       reportId === null ||
       (status !== "Reviewed" && status !== "Dismissed") ||
-      (
-        adminNoteInput !== undefined &&
+      (adminNoteInput !== undefined &&
         adminNoteInput !== null &&
-        typeof adminNoteInput !== "string"
-      ) ||
-      (adminNote !== null && adminNote.length > 2000)
+        typeof adminNoteInput !== "string") ||
+      (adminNote !== null && adminNote.length > 2000) ||
+      (status === "Dismissed" && adminNote === null)
     ) {
       res.status(400).json({
         success: false,
         message:
-          "A valid map report ID, status, and administrator note are required.",
+          status === "Dismissed"
+            ? "A nonblank administrator note of no more than 2000 characters is required to dismiss a Map Report."
+            : "A valid map report ID, status, and optional administrator note are required.",
       });
-
       return;
     }
-
     const context = getVerifiedAdminContext(res);
-
     if (!context) return;
-
+    res.setHeader("Cache-Control", "no-store");
     try {
-      // IMPORTANT:
-      // Use the authenticated administrator client, not service_role.
-      // The database RPC uses auth.uid() to identify the administrator.
-      const { data, error } =
-        await getSupabaseClientForAccessToken(
-          context.accessToken,
-        ).rpc("admin_update_map_report_status", {
-          p_report_id: reportId,
-          p_new_status: status,
-          p_admin_note: adminNote,
-        });
-
-      if (error) {
-        throw error;
-      }
-
-      const resultRow = Array.isArray(data)
-        ? data[0]
-        : data;
-
+      // The database independently enforces that Confirm requires a
+      // successful target action for this exact report. Dismiss only affects
+      // this report and notifies only its eligible reporter.
+      const { data, error } = await getSupabaseClientForAccessToken(
+        context.accessToken,
+      ).rpc("admin_update_map_report_status", {
+        p_report_id: reportId,
+        p_new_status: status,
+        p_admin_note: adminNote,
+      });
+      if (error) throw error;
+      const resultRow = Array.isArray(data) ? data[0] : data;
       const result = getRequestBody(resultRow);
-
       if (
         !result ||
         !Number.isSafeInteger(Number(result.report_id)) ||
+        Number(result.report_id) !== reportId ||
         result.report_status !== status ||
         typeof result.reviewer_id !== "string" ||
         typeof result.reviewed_at !== "string" ||
-        !(
-          result.saved_admin_note === null ||
-          typeof result.saved_admin_note === "string"
-        )
+        !(result.saved_admin_note === null || typeof result.saved_admin_note === "string")
       ) {
-        throw new Error(
-          "Map report status RPC returned an invalid response.",
-        );
+        throw new Error("Map report status RPC returned an invalid response.");
       }
-
       res.json({
         success: true,
         report: {
