@@ -9,6 +9,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
+import qrouteQIcon from "@/assets/qroute-q-icon.png";
 
 import Sidebar from "./Sidebar";
 import type { SidebarNavigationItem } from "./SidebarNav";
@@ -140,11 +141,21 @@ export default function AppSidebar({
   return (
     <Sidebar
       logo={
-        <img
-          src={qrouteWhiteLogo}
-          alt="Qroute"
-          className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-        />
+        <>
+          {/* Collapsed: Q icon only */}
+          <img
+            src={qrouteQIcon}
+            alt="Qroute"
+            className="mx-auto h-9 w-9 shrink-0 object-contain sm:h-10 sm:w-10 lg:hidden"
+          />
+
+          {/* Expanded: full logo */}
+          <img
+            src={qrouteWhiteLogo}
+            alt="Qroute"
+            className="mx-auto hidden h-auto w-55 shrink-0 object-contain pt-20 lg:block"
+          />
+        </>
       }
       logoTitle={logoTitle}
       onLogoClick={onLogoClick ?? (() => navigate(homePath))}

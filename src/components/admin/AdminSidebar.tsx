@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
+import qrouteQIcon from "@/assets/qroute-q-icon.png";
 import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
 
 // ==================================================
@@ -111,10 +112,18 @@ export default function AdminSidebar({
           aria-label="QRoute dashboard"
           title="QRoute dashboard"
         >
+          {/* Collapsed: Q icon only */}
+          <img
+            src={qrouteQIcon}
+            alt="QRoute"
+            className="h-9 w-9 object-contain sm:h-10 sm:w-10 lg:hidden"
+          />
+
+          {/* Expanded: full logo */}
           <img
             src={qrouteWhiteLogo}
             alt="QRoute Logo"
-            className="h-auto w-[44px] object-contain sm:w-[52px] lg:w-[150px]"
+            className="hidden h-auto w-[150px] object-contain lg:block"
           />
 
           <p className="mt-0.5 hidden text-xs tracking-wide text-blue-200 lg:block">
