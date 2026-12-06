@@ -149,10 +149,10 @@ export default function AdminSidebar({
             onClick={() => go(footerButton.label)}
             aria-label={footerButton.label}
             title={footerButton.label}
-            className="group mx-auto flex h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-[#d9dee3] px-1 font-semibold text-[#0f2a47] transition-all duration-200 hover:-translate-y-0.5 hover:bg-white lg:w-[160px]"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-2 py-3 text-sm font-medium transition hover:bg-white/10 lg:px-4"
           >
-            <FooterIcon size={16} />
-            <span className="hidden text-[13px] lg:inline">
+            <FooterIcon size={17} />
+            <span className="hidden lg:inline">
               {footerButton.label}
             </span>
           </button>
@@ -163,9 +163,9 @@ export default function AdminSidebar({
             onClick={onLogout}
             aria-label="Sign Out"
             title="Sign Out"
-            className="mx-auto mt-2 flex h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-red-400/30 bg-red-500/10 px-1 text-[13px] font-semibold text-red-300 transition-all duration-200 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60 lg:w-[160px]"
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-2 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60 lg:px-4"
           >
-            <LogOut size={16} />
+            <LogOut size={17} />
             <span className="hidden lg:inline">
               {isLoggingOut ? "Signing Out..." : "Sign Out"}
             </span>
