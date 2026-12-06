@@ -350,7 +350,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
 
   return (
     <main className="min-h-screen bg-[#F5F8FC] px-4 py-6 sm:px-8 lg:px-12">
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-[1050px]">
 
 {/* TOP NAVIGATION */}
 <div className="fixed left-[80px] top-[64px] z-20">
