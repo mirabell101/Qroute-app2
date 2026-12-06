@@ -488,8 +488,8 @@ export default function Saved({
 
       {/* MAIN CONTENT */}
 
-      <main className="min-h-screen pl-[84px] pr-4 pt-[115px] pb-10 sm:pl-[92px] sm:pr-8 lg:pl-[270px]">
-        <div className="mx-auto max-w-5xl">
+      <main className="min-h-screen pl-[64px] pt-[115px] pb-10 sm:pl-[72px] lg:pl-[250px]">
+        <div className="mx-auto max-w-[1050px] px-5">
           <div className="mb-6">
 
             <p className="mt-1 text-sm text-gray-500">

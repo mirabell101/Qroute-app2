@@ -2,7 +2,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
@@ -14,22 +13,13 @@ import {
 } from "@/lib/adminApi";
 
 import { logoutCurrentDevice } from "@/lib/authLogout";
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import AdminSidebar from "@/components/admin/AdminSidebar";
 
 import {
   AlertTriangle,
   Bell,
   CheckCircle2,
   Clock,
-  FileText,
-  Flag,
-  LayoutDashboard,
-  LogOut,
-  MapPinned,
-  Menu,
-  Route as RouteIcon,
-  Settings,
-  Users,
 } from "lucide-react";
 
 import {
@@ -38,15 +28,6 @@ import {
   getNotificationsViewState,
   markNotificationReadLocally,
 } from "./notificationsModel";
-
-const navigationItems = [
-  { label: "Dashboard", icon: LayoutDashboard },
-  { label: "Route Management", icon: RouteIcon },
-  { label: "Post Management", icon: FileText },
-  { label: "Reports", icon: Flag },
-  { label: "User Management", icon: Users },
-  { label: "Settings", icon: Settings },
-];
 
 const formatDate = (value: string) => {
   const date = new Date(value);
@@ -83,7 +64,6 @@ export default function Notifications() {
 
   const [bellRefreshKey, setBellRefreshKey] = useState(0);
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Centralized logout state.
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -254,123 +234,19 @@ export default function Notifications() {
 
   return (
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
-      {sidebarOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
-        />
-      )}
-
       {/* SIDEBAR */}
 
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col bg-[#102E4D] text-white transition-transform duration-200 md:translate-x-0 ${
-          sidebarOpen
-            ? "translate-x-0"
-            : "-translate-x-full"
-        }`}
-      >
-        <div className="flex h-[105px] items-center border-b border-white/10 px-7">
-          <div>
-            <img
-              src={qrouteWhiteLogo}
-              alt="QRoute Logo"
-              className="h-auto w-[150px] object-contain"
-            />
-
-            <p className="mt-0.5 text-xs tracking-wide text-blue-200">
-              ADMINISTRATION
-            </p>
-          </div>
-        </div>
-
-        <div className="px-5 pt-8">
-          <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
-            Main Menu
-          </p>
-
-          <nav className="space-y-1.5">
-            {navigationItems.map((item) => {
-              const Icon = item.icon;
-
-              const destination =
-                getAdminNavigationDestination(item.label);
-
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  disabled={!destination}
-                  onClick={() => {
-                    setSidebarOpen(false);
-
-                    if (destination) {
-                      navigate(destination);
-                    }
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
-                    destination
-                      ? "text-slate-200 hover:bg-white/10 hover:text-white"
-                      : "cursor-not-allowed text-slate-400"
-                  }`}
-                >
-                  <Icon size={19} strokeWidth={1.8} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* SIDEBAR BOTTOM */}
-
-        <div className="mt-auto p-5">
-          <button
-            type="button"
-            onClick={() => navigate("/admin/base")}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
-          >
-            <MapPinned size={17} />
-            Preview of the System
-          </button>
-
-          <button
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => void handleLogout()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <LogOut size={17} />
-            {isLoggingOut ? "Signing Out..." : "Sign Out"}
-          </button>
-
-          {logoutError && (
-            <p
-              role="alert"
-              className="mt-2 text-center text-xs text-red-300"
-            >
-              {logoutError}
-            </p>
-          )}
-        </div>
-      </aside>
+      <AdminSidebar
+        onLogout={() => void handleLogout()}
+        isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
+      />
 
       {/* MAIN CONTENT */}
 
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Open navigation"
-              onClick={() => setSidebarOpen(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#102E4D] text-white md:hidden"
-            >
-              <Menu size={21} />
-            </button>
-
             <div>
               <h2 className="text-xl font-bold tracking-tight text-[#102E4D] sm:text-2xl">
                 Notifications

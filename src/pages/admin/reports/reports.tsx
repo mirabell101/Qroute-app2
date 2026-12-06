@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 
 import AccountAvatar from "@/components/account/AccountAvatar";
 
@@ -28,71 +27,26 @@ import type {
   AdminUserRestrictionPayload,
 } from "@/lib/admin/types";
 
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import AdminSidebar from "@/components/admin/AdminSidebar";
 
 import { parseReportIdParam } from "@/pages/admin/notifications/notificationsModel";
 
 import { logoutCurrentDevice } from "@/lib/authLogout";
 
 import {
-
-  LayoutDashboard,
-
-  Route as RouteIcon,
-
-  Receipt,
-
-  FileText,
-
   Flag,
-
-  Users,
-
-  Settings,
-
   Search,
-
-  MapPinned,
-
-  Menu,
-
   X,
-
   ChevronDown,
-
   Eye,
-
   CheckCircle2,
-
   Clock,
-
   AlertTriangle,
-
-  LogOut,
-
 } from "lucide-react";
 
 export type ReportType = "Post" | "Comment" | "User";
 
 export type ReportStatus = "Pending" | "Reviewed" | "Dismissed";
-
-const navigationItems = [
-
-  { label: "Dashboard", icon: LayoutDashboard },
-
-  { label: "Route Management", icon: RouteIcon },
-
-  { label: "Fare Management", icon: Receipt },
-
-  { label: "Post Management", icon: FileText },
-
-  { label: "Reports", icon: Flag },
-
-  { label: "User Management", icon: Users },
-
-  { label: "Settings", icon: Settings },
-
-];
 
 export default function Reports() {
 
@@ -124,7 +78,6 @@ export default function Reports() {
 
   const [selectedReport, setSelectedReport] = useState<AdminReportRecord | null>(null);
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -630,255 +583,25 @@ async function handleSetReportedPostVisibility(isHidden: boolean) {
 
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
 
-      {/* Mobile sidebar overlay */}
-
-      {sidebarOpen && (
-
-        <button
-
-          type="button"
-
-          aria-label="Close navigation"
-
-          onClick={() => setSidebarOpen(false)}
-
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
-
-        />
-
-      )}
-
       {/* Sidebar: same design as the dashboard */}
 
-      <aside
-
-        className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col bg-[#102E4D] text-white transition-transform duration-200 md:translate-x-0 ${
-
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-
-        }`}
-
-      >
-
-        <div className="flex h-[105px] items-center border-b border-white/10 px-7">
-
-          <div>
-
-            <img
-
-              src={qrouteWhiteLogo}
-
-              alt="QRoute Logo"
-
-              className="h-auto w-[150px] object-contain"
-
-            />
-
-            <p className="mt-0.5 text-xs tracking-wide text-blue-200">
-
-              ADMINISTRATION
-
-            </p>
-
-          </div>
-
-        </div>
-
-        <div className="px-5 pt-8">
-
-          <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
-
-            Main Menu
-
-          </p>
-
-          <nav className="space-y-1.5">
-
-            {navigationItems.map((item) => {
-
-              const Icon = item.icon;
-
-              const active = item.label === "Reports";
-
-              const destination = getAdminNavigationDestination(item.label);
-
-              return (
-
-                <button
-
-                  key={item.label}
-
-                  type="button"
-
-                  disabled={!destination}
-
-                  title={
-
-                    destination
-
-                      ? undefined
-
-                      : `${item.label} is unavailable in the current system.`
-
-                  }
-
-                  onClick={() => {
-
-                    setSidebarOpen(false);
-
-                    if (destination) navigate(destination);
-
-                  }}
-
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
-
-                    active
-
-                      ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
-
-                      : destination
-
-                        ? "text-slate-200 hover:bg-white/10 hover:text-white"
-
-                        : "cursor-not-allowed text-slate-400"
-
-                  }`}
-
-                >
-
-                  <Icon size={19} strokeWidth={1.8} />
-
-                  <span>{item.label}</span>
-
-                  {!destination && (
-
-                    <span className="ml-auto text-[10px]">Unavailable</span>
-
-                  )}
-
-                  {destination && item.label === "Reports" && pendingCount > 0 && (
-
-                    <span className="ml-auto rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-bold text-white">
-
-                      {pendingCount}
-
-                    </span>
-
-                  )}
-
-                </button>
-
-              );
-
-            })}
-
-          </nav>
-
-        </div>
-
-        <div className="mt-auto p-5">
-
-          <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
-
-            <div className="flex items-center gap-3">
-
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-200 text-[#102E4D]">
-
-                <Users size={20} />
-
-              </div>
-
-              <div>
-
-                <p className="text-sm font-semibold">Admin Panel</p>
-
-                <p className="text-xs text-slate-300">System management</p>
-
-              </div>
-
-            </div>
-
-          </div>
-
-          <button
-
-            type="button"
-
-            onClick={() => navigate("/admin/base")}
-
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
-
-          >
-
-            <MapPinned size={17} />
-
-            Preview of the System
-
-          </button>
-
-              {logoutError && (
-
-                <p
-
-                  role="alert"
-
-                  className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-
-                >
-
-                  {logoutError}
-
-                </p>
-
-              )}
-
-          <button
-
-            type="button"
-
-            disabled={isLoggingOut}
-
-            onClick={() => void handleLogout()}
-
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-
-          >
-
-            <LogOut size={17} />
-
-            {isLoggingOut ? "Signing Out..." : "Sign Out"}
-
-          </button>
-
-        </div>
-
-      </aside>
+      <AdminSidebar
+        activeLabel="Reports"
+        onLogout={() => void handleLogout()}
+        isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
+        badges={{ Reports: pendingCount }}
+      />
 
       {/* Main page */}
 
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
 
         {/* Header: same dimensions and style as the dashboard */}
 
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
 
           <div className="flex items-center gap-3">
-
-            <button
-
-              type="button"
-
-              aria-label="Open navigation"
-
-              onClick={() => setSidebarOpen(true)}
-
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#102E4D] text-white md:hidden"
-
-            >
-
-              <Menu size={21} />
-
-            </button>
 
             <div>
 
@@ -966,21 +689,6 @@ async function handleSetReportedPostVisibility(isHidden: boolean) {
 
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
 
-            <div>
-
-              <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-
-                Report Management
-
-              </h3>
-
-              <p className="mt-2 text-sm text-slate-500">
-
-                Review reported posts and users in the QRoute community.
-
-              </p>
-
-            </div>
 
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
 

@@ -2327,7 +2327,7 @@ export default function Contribution({
 </div>
 </MapHeader>
       <section className="absolute inset-0 z-0 ml-[64px] overflow-y-auto pt-[10px] sm:ml-[72px] lg:ml-[250px]">
-        <div className="mx-auto w-full max-w-[900px] px-8 pb-12 pt-[105px]">
+        <div className="mx-auto w-full max-w-[1050px] px-5 pb-12 pt-[105px]">
           <button
             type="button"
             onClick={openModal}

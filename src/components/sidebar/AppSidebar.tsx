@@ -1,7 +1,16 @@
-import { Car, Home as HomeIcon, MapPin, MessageSquare, Settings } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import {
+  Car,
+  Clock,
+  Home as HomeIcon,
+  LogIn,
+  MapPin,
+  MessageSquare,
+  Settings,
+} from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
+import qrouteQIcon from "@/assets/qroute-q-icon.png";
 
 import Sidebar from "./Sidebar";
 import type { SidebarNavigationItem } from "./SidebarNav";
@@ -16,8 +25,24 @@ interface AppSidebarItem extends SidebarNavigationItem {
   requiresLogin?: boolean;
 }
 
+/** Highlights the right menu item from the URL when a page doesn't pass activeItem. */
+function getActiveItemFromPath(pathname: string): AppSidebarActiveItem | undefined {
+  if (pathname === "/" || pathname === "/home" || pathname === "/base" || pathname === "/admin/base") return "Home";
+  if (pathname.startsWith("/recents")) return "Recents";
+  if (pathname.startsWith("/saved")) return "Saved";
+  if (pathname.startsWith("/contribution")) return "Your Contribution";
+  if (pathname.startsWith("/community")) return "Community";
+  return undefined;
+}
+
+/** Role-aware destination of the Home button (visitor, registered user, admin). */
+function getHomePath(currentUserId: string | null, isAdmin: boolean): string {
+  if (!currentUserId) return "/";
+  return isAdmin ? "/admin/base" : "/home";
+}
+
 const BASE_ITEMS: AppSidebarItem[] = [
-  { label: "Recents", icon: HomeIcon, path: "/recents" },
+  { label: "Recents", icon: Clock, path: "/recents" },
   { label: "Saved", icon: MapPin, path: "/saved", requiresLogin: true },
   {
     label: "Your Contribution",
@@ -29,6 +54,7 @@ const BASE_ITEMS: AppSidebarItem[] = [
 ];
 
 export type AppSidebarActiveItem =
+  | "Home"
   | "Recents"
   | "Saved"
   | "Your Contribution"
@@ -60,10 +86,16 @@ export default function AppSidebar({
   onRequireLogin,
 }: AppSidebarProps) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const currentActiveItem = activeItem ?? getActiveItemFromPath(pathname);
 
-  const items = BASE_ITEMS;
+  const homePath = getHomePath(currentUserId, isAdmin);
 
-  const homePath = !currentUserId ? "/" : isAdmin ? "/admin/base" : "/home";
+  // Home is first for everyone: visitors, registered users and admins.
+  const items: AppSidebarItem[] = [
+    { label: "Home", icon: HomeIcon, path: homePath },
+    ...BASE_ITEMS,
+  ];
 
   const handleItemClick = (label: string) => {
     const item = items.find((navigationItem) => navigationItem.label === label);
@@ -88,6 +120,8 @@ export default function AppSidebar({
       onClick={() => {
         window.location.href = "/login";
       }}
+      title="Sign In"
+      aria-label="Sign In"
       className="
         mx-auto flex h-[40px] w-full
         items-center justify-center rounded-xl px-1
@@ -96,7 +130,13 @@ export default function AppSidebar({
         hover:-translate-y-0.5 hover:bg-white
       "
     >
-      Sign In
+      <LogIn
+        size={18}
+        strokeWidth={2}
+        aria-hidden="true"
+        className="shrink-0 lg:hidden"
+      />
+      <span className="hidden lg:inline">Sign In</span>
     </button>
   ) : isAdmin ? (
     <button
@@ -125,16 +165,26 @@ export default function AppSidebar({
   return (
     <Sidebar
       logo={
-        <img
-          src={qrouteWhiteLogo}
-          alt="Qroute"
-          className="mx-auto h-auto w-55 shrink-0 object-contain pt-20"
-        />
+        <>
+          {/* Collapsed: Q icon only */}
+          <img
+            src={qrouteQIcon}
+            alt="Qroute"
+            className="mx-auto h-9 w-9 shrink-0 object-contain sm:h-10 sm:w-10 lg:hidden"
+          />
+
+          {/* Expanded: full logo */}
+          <img
+            src={qrouteWhiteLogo}
+            alt="Qroute"
+            className="mx-auto hidden h-auto w-55 shrink-0 object-contain pt-20 lg:block"
+          />
+        </>
       }
       logoTitle={logoTitle}
       onLogoClick={onLogoClick ?? (() => navigate(homePath))}
       items={items}
-      activeItem={activeItem}
+      activeItem={currentActiveItem}
       onItemClick={handleItemClick}
       compactOnMobile
       footer={footer}

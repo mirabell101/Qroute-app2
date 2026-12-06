@@ -37,6 +37,7 @@ import PhotoGalleryPage from "./pages/PhotoGalleryPage";
 // AUTHENTICATION PAGES
 // ============================================================
 import AuthCallback from "./pages/auth/callback";
+import AuthScreen from "./components/auth/AuthScreen";
 // ============================================================
 // REGISTERED-USER PAGES
 // ============================================================
@@ -208,11 +209,7 @@ function hasOAuthCallbackPayload(): boolean {
 // SHARED UI
 // ============================================================
 function LoadingScreen() {
-    return (<div className="grid min-h-screen place-items-center">
-      <p role="status" className="text-sm text-gray-500">
-        Loading...
-      </p>
-    </div>);
+    return <AuthScreen title="Loading…" message="Just a moment while we get things ready." />;
 }
 function DisplayNameVerificationError({ onRetry, }: {
     onRetry: () => void;

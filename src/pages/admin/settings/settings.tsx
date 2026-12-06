@@ -1,23 +1,12 @@
 
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import AdminSidebar from "@/components/admin/AdminSidebar";
 import { logoutCurrentDevice } from "@/lib/authLogout";
 import {
-  LayoutDashboard,
-  Route,
-  Receipt,
-  FileText,
-  Flag,
-  Users,
-  Settings as SettingsIcon,
-  MapPinned,
-  Menu,
-  LogOut,
   X,
   UserRound,
   LockKeyhole,
@@ -40,24 +29,6 @@ type Backup = {
   size: string;
 };
 
-const navigationItems = [
-  { label: "Dashboard", icon: LayoutDashboard, path: "/admin/dashboard" },
-  { label: "Route Management", icon: Route, path: "/admin/routes" },
-  {
-    label: "Fare Management",
-    icon: Receipt,
-    path: "/admin/fare-management",
-  },
-  {
-    label: "Post Management",
-    icon: FileText,
-    path: "/admin/post-management",
-  },
-  { label: "Reports", icon: Flag, path: "/admin/reports" },
-  { label: "User Management", icon: Users, path: "/admin/users" },
-  { label: "Settings", icon: SettingsIcon, path: "/admin/settings" },
-];
-
 const initialBackups: Backup[] = [
   { id: 1, date: "September 16, 2026", size: "2.4 MB" },
   { id: 2, date: "September 15, 2026", size: "2.3 MB" },
@@ -69,7 +40,6 @@ export default function Settings() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { userId, account } = useAccountProfile();
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -213,125 +183,19 @@ const handleLogout = async () => {
 
   return (
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
-        />
-      )}
-
       {/* Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col bg-[#102E4D] text-white transition-transform duration-200 md:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="flex h-[105px] items-center border-b border-white/10 px-7">
-          <div>
-            <img
-              src={qrouteWhiteLogo}
-              alt="QRoute Logo"
-              className="h-auto w-[150px] object-contain"
-            />
-            <p className="mt-0.5 text-xs tracking-wide text-blue-200">
-              ADMINISTRATION
-            </p>
-          </div>
-        </div>
-
-        <div className="px-5 pt-8">
-          <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
-            Main Menu
-          </p>
-
-          <nav className="space-y-1.5">
-            {navigationItems.map((item) => {
-              const Icon = item.icon;
-              const active = item.label === "Settings";
-
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    navigate(item.path);
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
-                    active
-                      ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
-                      : "text-slate-200 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <Icon size={19} strokeWidth={1.8} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="mt-auto p-5">
-          <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-200 text-[#102E4D]">
-                <Users size={20} />
-              </div>
-              <div>
-                <p className="text-sm font-semibold">Admin Panel</p>
-                <p className="text-xs text-slate-300">System management</p>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const destination =
-                getAdminNavigationDestination("Preview of the System");
-              if (destination) navigate(destination);
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
-          >
-            <MapPinned size={17} />
-            Preview of the System
-          </button>
-{logoutError && (
-  <p
-    role="alert"
-    className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-  >
-    {logoutError}
-  </p>
-)}
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20"
-          >
-            <LogOut size={17} />
-            Sign Out
-          </button>
-        </div>
-      </aside>
+      <AdminSidebar
+        activeLabel="Settings"
+        onLogout={() => void handleLogout()}
+        isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
+      />
 
       {/* Main */}
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         {/* Header */}
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Open navigation"
-              onClick={() => setSidebarOpen(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#102E4D] text-white md:hidden"
-            >
-              <Menu size={21} />
-            </button>
-
             <div>
               <h2 className="text-xl font-bold tracking-tight text-[#102E4D] sm:text-2xl">
                 Admin Settings
@@ -370,15 +234,7 @@ const handleLogout = async () => {
 
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           {/* Breadcrumb */}
-          <section className="mb-7">
 
-            <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-              System Settings
-            </h3>
-            <p className="mt-2 text-sm text-slate-500">
-              Manage your administrator account and system backups.
-            </p>
-          </section>
 
           {/* Settings content */}
           <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.35fr_0.9fr]">

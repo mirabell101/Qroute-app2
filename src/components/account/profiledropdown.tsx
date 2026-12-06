@@ -57,7 +57,7 @@ onClick={() => {
           title="Profile"
           aria-expanded={showMenu}
           className="
-            flex h-[45px] w-[45px] items-center justify-center
+            flex h-[44px] w-[44px] shrink-0 items-center justify-center
             rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
             transition-all duration-200
             hover:scale-105 hover:bg-gray-100
