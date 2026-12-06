@@ -23,7 +23,6 @@ import {
   Users,
   Settings,
   Clock,
-  Menu,
   ShieldCheck,
   Map,
   UserCog,
@@ -314,15 +313,11 @@ export default function Dashboard() {
 
       {/* MAIN CONTENT */}
 
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         {/* HEADER */}
 
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#102E4D] text-white md:hidden">
-              <Menu size={21} />
-            </div>
-
             <div>
               <h2 className="text-xl font-bold tracking-tight text-[#102E4D] sm:text-2xl">
                 Dashboard

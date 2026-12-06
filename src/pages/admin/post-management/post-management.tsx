@@ -18,7 +18,6 @@ import { supabase } from "@/lib/supabase";
 import { logoutCurrentDevice } from "@/lib/authLogout";
 import {
   Search,
-  Menu,
   X,
   ChevronDown,
   Eye,
@@ -57,7 +56,6 @@ export default function PostManagement() {
   );
   const [selectedPost, setSelectedPost] =
     useState<CommunityPost | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -226,40 +224,19 @@ const handleLogout = async () => {
 
   return (
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
-      {/* Mobile overlay */}
-      {sidebarOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
-        />
-      )}
-
       {/* Sidebar */}
       <AdminSidebar
         activeLabel="Post Management"
-        open={sidebarOpen}
-        onNavigate={() => setSidebarOpen(false)}
         onLogout={() => void handleLogout()}
         isLoggingOut={isLoggingOut}
         logoutError={logoutError}
       />
 
       {/* Main content */}
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         {/* Header */}
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Open navigation"
-              onClick={() => setSidebarOpen(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#102E4D] text-white md:hidden"
-            >
-              <Menu size={21} />
-            </button>
-
             <div>
               <h2 className="text-xl font-bold tracking-tight text-[#102E4D] sm:text-2xl">
                 Post Management

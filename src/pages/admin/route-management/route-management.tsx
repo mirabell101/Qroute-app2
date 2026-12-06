@@ -767,7 +767,7 @@ export default function RouteManagement() {
 
       {/* MAIN CONTENT */}
 
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         {/* HEADER */}
 
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">

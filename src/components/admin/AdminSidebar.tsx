@@ -41,9 +41,7 @@ interface AdminSidebarFooterButton {
 export interface AdminSidebarProps {
   /** Highlights the menu item of the page that is currently open. */
   activeLabel?: AdminSidebarLabel;
-  /** Mobile drawer state. Desktop always shows the sidebar. */
-  open?: boolean;
-  /** Called after a menu item is chosen (e.g. to close the mobile drawer). */
+  /** Called after a menu item is chosen. */
   onNavigate?: () => void;
   /** Sign out handler owned by the page. */
   onLogout: () => void;
@@ -65,10 +63,12 @@ const DEFAULT_FOOTER_BUTTON: AdminSidebarFooterButton = {
 /**
  * The one QRoute admin sidebar. Every admin page renders this component so
  * the logo, menu, and footer buttons look identical throughout the admin side.
+ *
+ * Collapse behavior matches the user-side sidebar: it is always visible and
+ * shrinks to an icon-only rail on smaller screens (labels appear from `lg` up).
  */
 export default function AdminSidebar({
   activeLabel,
-  open = false,
   onNavigate,
   onLogout,
   isLoggingOut = false,
@@ -99,33 +99,33 @@ export default function AdminSidebar({
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col bg-[#102E4D] text-white transition-transform duration-200 md:translate-x-0 ${
-        open ? "translate-x-0" : "-translate-x-full"
-      }`}
+      aria-label="QRoute admin sidebar"
+      className="fixed inset-y-0 left-0 z-40 flex h-screen w-[64px] flex-col overflow-y-auto bg-[#102E4D] text-white sm:w-[72px] lg:w-[250px]"
     >
       {/* LOGO */}
-      <div className="flex h-[105px] items-center border-b border-white/10 px-7">
+      <div className="flex h-[105px] items-center justify-center border-b border-white/10 px-2 lg:justify-start lg:px-7">
         <button
           type="button"
           onClick={() => go("Dashboard")}
-          className="text-left"
+          className="flex flex-col items-center text-left lg:items-start"
           aria-label="QRoute dashboard"
+          title="QRoute dashboard"
         >
           <img
             src={qrouteWhiteLogo}
             alt="QRoute Logo"
-            className="h-auto w-[150px] object-contain"
+            className="h-auto w-[44px] object-contain sm:w-[52px] lg:w-[150px]"
           />
 
-          <p className="mt-0.5 text-xs tracking-wide text-blue-200">
+          <p className="mt-0.5 hidden text-xs tracking-wide text-blue-200 lg:block">
             ADMINISTRATION
           </p>
         </button>
       </div>
 
       {/* MENU */}
-      <div className="px-5 pt-8">
-        <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
+      <div className="px-2 pt-6 lg:px-5 lg:pt-8">
+        <p className="mb-3 hidden px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400 lg:block">
           Main Menu
         </p>
 
@@ -141,13 +141,15 @@ export default function AdminSidebar({
                 key={item.label}
                 type="button"
                 disabled={!destination}
+                aria-label={item.label}
+                aria-current={active ? "page" : undefined}
                 title={
                   destination
-                    ? undefined
+                    ? item.label
                     : `${item.label} is unavailable in the current system.`
                 }
                 onClick={() => go(item.label)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
+                className={`relative flex w-full items-center justify-center gap-3 rounded-lg px-2 py-3 text-left text-sm transition lg:justify-start lg:px-3 ${
                   active
                     ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
                     : destination
@@ -157,16 +159,22 @@ export default function AdminSidebar({
               >
                 <Icon size={19} strokeWidth={1.8} />
 
-                <span>{item.label}</span>
+                <span className="hidden lg:inline">{item.label}</span>
 
                 {!destination && (
-                  <span className="ml-auto text-[10px]">Unavailable</span>
+                  <span className="ml-auto hidden text-[10px] lg:inline">Unavailable</span>
                 )}
 
                 {destination && badge > 0 && (
-                  <span className="ml-auto rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-bold text-white">
-                    {badge}
-                  </span>
+                  <>
+                    <span className="ml-auto hidden rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-bold text-white lg:inline">
+                      {badge}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-2 top-2 h-2 w-2 rounded-full bg-orange-500 lg:hidden"
+                    />
+                  </>
                 )}
               </button>
             );
@@ -175,25 +183,31 @@ export default function AdminSidebar({
       </div>
 
       {/* FOOTER */}
-      <div className="mt-auto p-5">
+      <div className="mt-auto p-2 pb-5 lg:p-5">
         <button
           type="button"
           onClick={() => go(footerButton.label)}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
+          aria-label={footerButton.label}
+          title={footerButton.label}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-2 py-3 text-sm font-medium transition hover:bg-white/10 lg:px-4"
         >
           <FooterIcon size={17} />
-          {footerButton.label}
+          <span className="hidden lg:inline">{footerButton.label}</span>
         </button>
 
         <button
           type="button"
           disabled={isLoggingOut}
           onClick={onLogout}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+          aria-label="Sign Out"
+          title="Sign Out"
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-2 py-3 lg:px-4 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <LogOut size={17} />
 
-          {isLoggingOut ? "Signing Out..." : "Sign Out"}
+          <span className="hidden lg:inline">
+            {isLoggingOut ? "Signing Out..." : "Sign Out"}
+          </span>
         </button>
 
         {logoutError && (
