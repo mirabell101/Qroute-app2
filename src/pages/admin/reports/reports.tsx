@@ -727,21 +727,6 @@ async function handleSetReportedPostVisibility(isHidden: boolean) {
 
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
 
-            <div>
-
-              <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-
-                Report Management
-
-              </h3>
-
-              <p className="mt-2 text-sm text-slate-500">
-
-                Review reported posts and users in the QRoute community.
-
-              </p>
-
-            </div>
 
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
 

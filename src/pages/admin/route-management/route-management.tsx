@@ -816,15 +816,7 @@ export default function RouteManagement() {
           {/* PAGE TITLE AND SUMMARY */}
 
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-                Transit Records
-              </h3>
-
-              <p className="mt-2 text-sm text-slate-500">
-                Review submissions, moderate records, and manage transport types.
-              </p>
-            </div>
+  
 
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">

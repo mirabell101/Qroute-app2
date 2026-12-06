@@ -257,15 +257,7 @@ const handleLogout = async () => {
 
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           {/* Breadcrumb */}
-          <section className="mb-7">
 
-            <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-              System Settings
-            </h3>
-            <p className="mt-2 text-sm text-slate-500">
-              Manage your administrator account and system backups.
-            </p>
-          </section>
 
           {/* Settings content */}
           <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.35fr_0.9fr]">

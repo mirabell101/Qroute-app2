@@ -375,9 +375,6 @@ export default function Dashboard() {
                 Welcome back, {adminDisplayName}!
               </h3>
 
-              <p className="mt-2 text-sm text-slate-500">
-                Here&apos;s an overview of your QRoute system.
-              </p>
             </div>
           </section>
 

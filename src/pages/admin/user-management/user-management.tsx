@@ -1451,15 +1451,6 @@ export default function UserManagement() {
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           {/* Page heading */}
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-                User Accounts
-              </h3>
-
-              <p className="mt-2 text-sm text-slate-500">
-                Review account information, roles, and independent access restrictions.
-              </p>
-            </div>
 
             {/* Current-page account statistics */}
             <div className="flex flex-wrap gap-3">

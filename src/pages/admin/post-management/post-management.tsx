@@ -297,19 +297,7 @@ const handleLogout = async () => {
         </header>
 
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
-          {/* Page title */}
-          <section className="mb-7">
-
-
-            <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-              Community Posts
-            </h3>
-
-            <p className="mt-2 text-sm text-slate-500">
-              Review community posts returned by the community service and
-              remove posts when needed.
-            </p>
-          </section>
+ 
 
           {visibilityError && (
             <div

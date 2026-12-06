@@ -842,16 +842,6 @@ export default function FareManagement() {
         </header>
 
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
-          <section className="mb-8">
-            <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-              Fare Configuration
-            </h3>
-            <p className="mt-2 max-w-3xl text-sm text-slate-500">
-              Manage effective-dated fare schedules. Previous records are
-              retained when archived, and changes are recorded in the
-              administrative audit log.
-            </p>
-          </section>
 
           {(errorMessage || loadError) && (
             <div
