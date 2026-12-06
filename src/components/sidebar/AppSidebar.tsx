@@ -1,4 +1,11 @@
-import { Car, Home as HomeIcon, MapPin, MessageSquare, Settings } from "lucide-react";
+import {
+  Car,
+  Home as HomeIcon,
+  LogIn,
+  MapPin,
+  MessageSquare,
+  Settings,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
@@ -88,6 +95,8 @@ export default function AppSidebar({
       onClick={() => {
         window.location.href = "/login";
       }}
+      title="Sign In"
+      aria-label="Sign In"
       className="
         mx-auto flex h-[40px] w-full
         items-center justify-center rounded-xl px-1
@@ -96,7 +105,13 @@ export default function AppSidebar({
         hover:-translate-y-0.5 hover:bg-white
       "
     >
-      Sign In
+      <LogIn
+        size={18}
+        strokeWidth={2}
+        aria-hidden="true"
+        className="shrink-0 lg:hidden"
+      />
+      <span className="hidden lg:inline">Sign In</span>
     </button>
   ) : isAdmin ? (
     <button

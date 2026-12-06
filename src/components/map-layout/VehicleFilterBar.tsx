@@ -86,7 +86,7 @@ export default function VehicleFilterBar({
               disabled:cursor-not-allowed disabled:opacity-50
               disabled:hover:translate-y-0 disabled:hover:bg-white
               disabled:hover:shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              sm:w-[70px] md:w-[90px] lg:w-[105px]
+              lg:w-[105px]
               ${isActive ? "ring-2 ring-offset-1" : "border-gray-300"}
             `}
             style={
@@ -101,7 +101,7 @@ export default function VehicleFilterBar({
             }
           >
             <Icon size={18} strokeWidth={2} aria-hidden="true" />
-            <span className="text-[12px] sm:text-[13px]">{displayLabel}</span>
+            <span className="hidden text-[13px] lg:inline">{displayLabel}</span>
           </button>
         );
       })}
@@ -113,15 +113,15 @@ export default function VehicleFilterBar({
         aria-label="Clear vehicle filters"
         title="Clear vehicle filters"
         className="
-          inline-flex h-[40px] shrink-0 items-center justify-center gap-1.5
-          rounded-full border border-gray-300 bg-white px-3 text-[11px]
+          inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center gap-1.5
+          rounded-full border border-gray-300 bg-white px-0 text-[11px] lg:w-auto lg:px-3
           font-semibold text-gray-600 shadow-[0_2px_8px_rgba(0,0,0,0.12)]
           transition-colors hover:bg-gray-100
           disabled:cursor-not-allowed disabled:opacity-40
         "
       >
         <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
-        <span>Clear filters</span>
+        <span className="hidden lg:inline">Clear filters</span>
       </button>
     </div>
   );
