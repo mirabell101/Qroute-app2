@@ -1,5 +1,7 @@
 
 import type { ReactNode } from "react";
+import NotificationBell from "@/components/notifications/NotificationBell";
+import { useAccountProfile } from "@/components/account/accountProfileStore";
 
 interface PageHeaderProps {
   title: string;
@@ -16,6 +18,7 @@ export default function PageHeader({
   children,
   className = "",
 }: PageHeaderProps) {
+  const { userId } = useAccountProfile();
   return (
     
 <header
@@ -32,12 +35,11 @@ export default function PageHeader({
   </div>
 
   {/* Header Actions */}
-  {(actions || children) && (
-    <div className="relative z-[3001] flex shrink-0 items-center justify-end gap-5">
-      {actions}
-      {children}
-    </div>
-  )}
+  <div className="relative z-[3001] flex shrink-0 items-center justify-end gap-5">
+    <NotificationBell currentUserId={userId} />
+    {actions}
+    {children}
+  </div>
 </header>
 
   );
