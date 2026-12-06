@@ -1,12 +1,13 @@
 import {
   Car,
+  Clock,
   Home as HomeIcon,
   LogIn,
   MapPin,
   MessageSquare,
   Settings,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import qrouteQIcon from "@/assets/qroute-q-icon.png";
@@ -24,8 +25,24 @@ interface AppSidebarItem extends SidebarNavigationItem {
   requiresLogin?: boolean;
 }
 
+/** Highlights the right menu item from the URL when a page doesn't pass activeItem. */
+function getActiveItemFromPath(pathname: string): AppSidebarActiveItem | undefined {
+  if (pathname === "/" || pathname === "/home" || pathname === "/base" || pathname === "/admin/base") return "Home";
+  if (pathname.startsWith("/recents")) return "Recents";
+  if (pathname.startsWith("/saved")) return "Saved";
+  if (pathname.startsWith("/contribution")) return "Your Contribution";
+  if (pathname.startsWith("/community")) return "Community";
+  return undefined;
+}
+
+/** Role-aware destination of the Home button (visitor, registered user, admin). */
+function getHomePath(currentUserId: string | null, isAdmin: boolean): string {
+  if (!currentUserId) return "/";
+  return isAdmin ? "/admin/base" : "/home";
+}
+
 const BASE_ITEMS: AppSidebarItem[] = [
-  { label: "Recents", icon: HomeIcon, path: "/recents" },
+  { label: "Recents", icon: Clock, path: "/recents" },
   { label: "Saved", icon: MapPin, path: "/saved", requiresLogin: true },
   {
     label: "Your Contribution",
@@ -37,6 +54,7 @@ const BASE_ITEMS: AppSidebarItem[] = [
 ];
 
 export type AppSidebarActiveItem =
+  | "Home"
   | "Recents"
   | "Saved"
   | "Your Contribution"
@@ -68,10 +86,16 @@ export default function AppSidebar({
   onRequireLogin,
 }: AppSidebarProps) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const currentActiveItem = activeItem ?? getActiveItemFromPath(pathname);
 
-  const items = BASE_ITEMS;
+  const homePath = getHomePath(currentUserId, isAdmin);
 
-  const homePath = !currentUserId ? "/" : isAdmin ? "/admin/base" : "/home";
+  // Home is first for everyone: visitors, registered users and admins.
+  const items: AppSidebarItem[] = [
+    { label: "Home", icon: HomeIcon, path: homePath },
+    ...BASE_ITEMS,
+  ];
 
   const handleItemClick = (label: string) => {
     const item = items.find((navigationItem) => navigationItem.label === label);
@@ -160,7 +184,7 @@ export default function AppSidebar({
       logoTitle={logoTitle}
       onLogoClick={onLogoClick ?? (() => navigate(homePath))}
       items={items}
-      activeItem={activeItem}
+      activeItem={currentActiveItem}
       onItemClick={handleItemClick}
       compactOnMobile
       footer={footer}

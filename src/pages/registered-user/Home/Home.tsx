@@ -126,6 +126,7 @@ export default function Home({
       <AppSidebar
         currentUserId={currentUserId}
         isAdmin={isAdmin}
+        activeItem="Home"
         onLogoClick={handleGoHome}
       />
 

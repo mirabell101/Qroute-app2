@@ -143,6 +143,7 @@ map.handleSavedItemSelect(savedSelection);
       {/* SHARED SIDEBAR */}
       <AppSidebar
         currentUserId={currentUserId}
+        activeItem="Home"
         logoTitle="Refresh"
         onLogoClick={refreshPage}
         onRequireLogin={() => setShowLoginPrompt(true)}
