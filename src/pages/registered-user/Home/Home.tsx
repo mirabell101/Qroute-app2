@@ -81,25 +81,6 @@ export default function Home({
     navigate("/home", { replace: true, state: null });
   }, [location.state, map, navigate]);
 
-  const handleNavigation = (name: string) => {
-    switch (name) {
-      case "Recents":
-        navigate("/recents");
-        break;
-      case "Saved":
-        navigate("/saved");
-        break;
-      case "Your Contribution":
-        navigate("/contribution");
-        break;
-      case "Community":
-        navigate("/community");
-        break;
-      default:
-        break;
-    }
-  };
-
   const handleGoHome = () => {
     navigate("/home");
   };
