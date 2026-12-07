@@ -1,13 +1,20 @@
+
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 import { AdminCommunityPhoto } from "@/components/admin/AdminCommunityPhoto";
+import AccountAvatar from "@/components/account/AccountAvatar";
+import { CommunityPostMap } from "@/components/map/CommunityPostMap";
 import {
   getCommunityPosts,
+  getCommunityPost,
+  getCommunityProfilePhotoUrls,
   withPhotoUrls,
   type CommunityPost,
+  type CommunityComment,
+  type CommunityAuthorPhotoUrls,
 } from "@/lib/community";
 import {
   deleteAdminCommunityPost,
@@ -22,7 +29,15 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  ArrowRight,
+  MessageSquare,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
+import {
+  getTransportOptions,
+  type TransportTypeOption,
+} from "@/lib/contributions";
 import {
   applyPostVisibility,
   filterCommunityPosts,
@@ -32,9 +47,41 @@ import {
 
 function formatPostDate(value: string): string {
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "Date unavailable"
     : date.toLocaleString();
+}
+
+/** Uses the same avatar component and sizing as the Community feed. */
+function CommunityAuthorAvatar({
+  photoUrl,
+  googlePhotoUrl,
+}: {
+  photoUrl?: string | null;
+  googlePhotoUrl?: string | null;
+}) {
+  return (
+    <AccountAvatar
+      account={{
+        email: "",
+        username: null,
+        displayName: null,
+        profilePhotoUrl: photoUrl ?? null,
+        googleProfilePhotoUrl: googlePhotoUrl ?? null,
+      }}
+      className="h-10 w-10 bg-[#e8eef3] text-[#12395A]"
+      iconSize={22}
+    />
+  );
+}
+
+/** Matches the date format used by the Community feed. */
+function formatCommunityDate(value: string): string {
+  return new Date(value).toLocaleString("en-PH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 export default function PostManagement() {
@@ -46,6 +93,7 @@ export default function PostManagement() {
     account?.username?.trim() ||
     (account?.email ? account.email.split("@")[0] : null) ||
     "Admin";
+
   const adminEmail = account?.email || "Administrator";
 
   const [posts, setPosts] = useState<CommunityPost[]>([]);
@@ -56,46 +104,77 @@ export default function PostManagement() {
   );
   const [selectedPost, setSelectedPost] =
     useState<CommunityPost | null>(null);
+
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<string | null>(null);
+
+  const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<
+    string | null
+  >(null);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
+
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
-const handleLogout = async () => {
-  if (isLoggingOut) return;
+  // Community preview data
+  const [previewComments, setPreviewComments] = useState<CommunityComment[]>([]);
+  const [previewCommentsLoading, setPreviewCommentsLoading] = useState(false);
+  const [previewCommentsError, setPreviewCommentsError] = useState<
+    string | null
+  >(null);
+  const [previewReloadCount, setPreviewReloadCount] = useState(0);
 
-  setIsLoggingOut(true);
-  setLogoutError(null);
+  const [previewAuthorPhotos, setPreviewAuthorPhotos] = useState<
+    Record<string, CommunityAuthorPhotoUrls>
+  >({});
 
-  try {
-    await logoutCurrentDevice();
-    navigate("/login", { replace: true });
-  } catch (error: unknown) {
-    setLogoutError(
-      error instanceof Error
-        ? error.message
-        : "Unable to sign out. Please try again.",
-    );
-  } finally {
-    setIsLoggingOut(false);
-  }
-};
+  const [transportTypes, setTransportTypes] = useState<
+    TransportTypeOption[]
+  >([]);
+
+  const selectedPostId = selectedPost?.id ?? null;
+  const selectedPostAuthorId = selectedPost?.author_id ?? null;
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+    setLogoutError(null);
+
+    try {
+      await logoutCurrentDevice();
+      navigate("/login", { replace: true });
+    } catch (error: unknown) {
+      setLogoutError(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign out. Please try again.",
+      );
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   const handleDeletePost = async (postId: string) => {
     if (!userId) {
       setDeleteError("Please sign in to continue.");
       return;
     }
+
     setIsDeleting(true);
+
     try {
       await deleteAdminCommunityPost(userId, postId);
-      setPosts((current) => current.filter((post) => post.id !== postId));
+
+      setPosts((current) =>
+        current.filter((post) => post.id !== postId),
+      );
+
       closePostDetails();
       setActionMessage("Post deleted successfully.");
     } catch (error: unknown) {
@@ -112,11 +191,16 @@ const handleLogout = async () => {
   function openPostDetails(post: CommunityPost) {
     setSelectedPost(post);
     setDeleteError(null);
+    setVisibilityError(null);
+    setPreviewReloadCount(0);
   }
 
   function closePostDetails() {
     setSelectedPost(null);
     setDeleteError(null);
+    setPreviewComments([]);
+    setPreviewCommentsError(null);
+    setPreviewAuthorPhotos({});
   }
 
   const handleToggleVisibility = async (post: CommunityPost) => {
@@ -126,20 +210,25 @@ const handleLogout = async () => {
     }
 
     const nextHidden = !post.is_hidden;
+
     setVisibilityUpdatingId(post.id);
     setVisibilityError(null);
+
     try {
       await setAdminPostVisibility(userId, post.id, nextHidden);
+
       setPosts((current) =>
         applyPostVisibility(current, post.id, nextHidden).map((item) =>
           item.id === post.id ? withPhotoUrls(item) : item,
         ),
       );
+
       setSelectedPost((current) =>
         current?.id === post.id
           ? withPhotoUrls({ ...current, is_hidden: nextHidden })
           : current,
       );
+
       setActionMessage(
         nextHidden
           ? "Post hidden successfully."
@@ -156,6 +245,7 @@ const handleLogout = async () => {
     }
   };
 
+  // Load posts using the verified admin session.
   useEffect(() => {
     let active = true;
 
@@ -166,7 +256,9 @@ const handleLogout = async () => {
 
       const { data: sessionData, error: sessionError } =
         await supabase.auth.getSession();
+
       if (sessionError) throw new Error(sessionError.message);
+
       if (sessionData.session?.user.id !== userId) {
         throw new Error("The active account changed. Please try again.");
       }
@@ -200,6 +292,131 @@ const handleLogout = async () => {
     };
   }, [retryCount, userId]);
 
+  // Load transport colors so the preview map uses the same route color
+  // as the Community feed.
+  useEffect(() => {
+    let active = true;
+
+    if (!userId) {
+      setTransportTypes([]);
+      return;
+    }
+
+    void getTransportOptions(userId)
+      .then((options) => {
+        if (active) setTransportTypes(options.types);
+      })
+      .catch(() => {
+        if (active) setTransportTypes([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  // Load the selected post's comments and the profile photos of its authors.
+  // This effect is read-only: it does not create comments or votes.
+  useEffect(() => {
+    let active = true;
+
+    if (!selectedPostId) {
+      setPreviewComments([]);
+      setPreviewCommentsLoading(false);
+      setPreviewCommentsError(null);
+      setPreviewAuthorPhotos({});
+
+      return () => {
+        active = false;
+      };
+    }
+
+    setPreviewComments([]);
+    setPreviewCommentsLoading(true);
+    setPreviewCommentsError(null);
+    setPreviewAuthorPhotos({});
+
+    if (!userId) {
+      setPreviewCommentsError(
+        "The active admin account could not be verified.",
+      );
+      setPreviewCommentsLoading(false);
+
+      return () => {
+        active = false;
+      };
+    }
+
+    const expectedUserId = userId;
+
+    const loadPreviewDetails = async () => {
+      try {
+        const detail = await getCommunityPost(
+          selectedPostId,
+          expectedUserId,
+        );
+
+        if (!active) return;
+
+        const comments = detail.comments ?? [];
+        setPreviewComments(comments);
+        setPreviewCommentsError(null);
+        setPreviewCommentsLoading(false);
+
+        const authorIds = [
+          ...new Set(
+            [
+              selectedPostAuthorId,
+              ...comments.map((comment) => comment.author_id),
+            ].filter(
+              (authorId): authorId is string =>
+                typeof authorId === "string" &&
+                authorId.trim().length > 0,
+            ),
+          ),
+        ];
+
+        if (authorIds.length > 0) {
+          try {
+            const photoUrls = await getCommunityProfilePhotoUrls(
+              expectedUserId,
+              authorIds,
+            );
+
+            if (active) {
+              setPreviewAuthorPhotos(photoUrls);
+            }
+          } catch {
+            // A profile-photo failure should not prevent the post or
+            // comments from being displayed. AccountAvatar will fall back.
+            if (active) setPreviewAuthorPhotos({});
+          }
+        }
+      } catch (error: unknown) {
+        if (active) {
+          setPreviewCommentsError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load this post's comments.",
+          );
+        }
+      } finally {
+        if (active) setPreviewCommentsLoading(false);
+      }
+    };
+
+    void loadPreviewDetails();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    selectedPostId,
+    selectedPostAuthorId,
+    userId,
+    previewReloadCount,
+  ]);
+
   const transportFilters = useMemo(
     () => [
       "All",
@@ -221,6 +438,10 @@ const handleLogout = async () => {
       }),
     [posts, searchTerm, transportFilter, statusFilter],
   );
+
+  const selectedAuthorPhotos = selectedPost
+    ? previewAuthorPhotos[selectedPost.author_id ?? ""]
+    : undefined;
 
   return (
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
@@ -264,8 +485,6 @@ const handleLogout = async () => {
         </header>
 
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
- 
-
           {visibilityError && (
             <div
               role="alert"
@@ -316,6 +535,7 @@ const handleLogout = async () => {
                 </button>
               )}
             </div>
+
             <div className="relative sm:w-[160px]">
               <select
                 value={statusFilter}
@@ -329,6 +549,7 @@ const handleLogout = async () => {
                 <option value="Visible">Visible</option>
                 <option value="Hidden">Hidden</option>
               </select>
+
               <ChevronDown
                 size={16}
                 className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500"
@@ -367,6 +588,7 @@ const handleLogout = async () => {
                   {posts.length} posts loaded from the community service.
                 </p>
               </div>
+
               <span className="text-xs font-medium text-slate-500">
                 {filteredPosts.length}{" "}
                 {filteredPosts.length === 1 ? "post" : "posts"} found
@@ -411,7 +633,10 @@ const handleLogout = async () => {
                       </td>
 
                       <td className="max-w-[210px] px-4 py-4">
-                        <p className="truncate text-slate-600" title={post.title}>
+                        <p
+                          className="truncate text-slate-600"
+                          title={post.title}
+                        >
                           {post.title}
                         </p>
                       </td>
@@ -428,6 +653,7 @@ const handleLogout = async () => {
                       <td className="px-4 py-4">
                         {(() => {
                           const visibility = getPostVisibility(post);
+
                           return (
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
@@ -467,12 +693,14 @@ const handleLogout = async () => {
                             ) : (
                               <Eye size={14} />
                             )}
+
                             {visibilityUpdatingId === post.id
                               ? "Saving…"
                               : getPostVisibility(post) === "Visible"
                                 ? "Hide"
                                 : "Show"}
                           </button>
+
                           <button
                             type="button"
                             onClick={() => openPostDetails(post)}
@@ -491,6 +719,7 @@ const handleLogout = async () => {
                         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
                           <Search size={22} />
                         </div>
+
                         <p className="mt-3 font-semibold text-slate-700">
                           {isLoading
                             ? "Loading community posts..."
@@ -500,6 +729,7 @@ const handleLogout = async () => {
                                 ? "No community posts are available"
                                 : "No posts found"}
                         </p>
+
                         <p className="mt-1 text-sm text-slate-500">
                           {errorMessage ??
                             (isLoading
@@ -508,6 +738,7 @@ const handleLogout = async () => {
                                 ? "The community service returned no posts."
                                 : "Try changing your search or transport filter.")}
                         </p>
+
                         {errorMessage ? (
                           <button
                             type="button"
@@ -551,10 +782,10 @@ const handleLogout = async () => {
         </div>
       </main>
 
-      {/* View post modal */}
+      {/* Community-style post preview */}
       {selectedPost && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-[2px] sm:p-6"
           onClick={closePostDetails}
         >
           <section
@@ -562,102 +793,305 @@ const handleLogout = async () => {
             aria-modal="true"
             aria-labelledby="post-modal-title"
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
+            className="flex max-h-[94vh] w-full max-w-[760px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
           >
-            <div className="flex items-start justify-between gap-4">
+            {/* Preview modal header */}
+            <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
               <div>
                 <h3
                   id="post-modal-title"
-                  className="text-xl font-bold text-[#102E4D]"
+                  className="text-lg font-bold text-[#102E4D] sm:text-xl"
                 >
-                  Post Details
+                  Community Post Preview
                 </h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  Review the selected community post.
+                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                  Preview of how this post appears in the Community feed.
                 </p>
               </div>
 
               <button
                 type="button"
-                aria-label="Close post details"
+                aria-label="Close post preview"
                 onClick={closePostDetails}
-                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
               >
                 <X size={20} />
               </button>
+            </header>
+
+            {/* Scrollable Community post */}
+            <div className="min-h-0 flex-1 overflow-y-auto bg-[#f7f7f7] p-4 sm:p-5">
+              <article className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                {/* Author header */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <CommunityAuthorAvatar
+                      photoUrl={selectedAuthorPhotos?.profilePhotoUrl}
+                      googlePhotoUrl={
+                        selectedAuthorPhotos?.googleProfilePhotoUrl
+                      }
+                    />
+
+                    <div className="min-w-0">
+                      <p className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
+                        <span className="truncate">
+                          {selectedPost.author_display_name}
+                        </span>
+
+                        {selectedPost.author_is_admin && (
+                          <span
+                            aria-label="Admin"
+                            className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]"
+                          >
+                            Admin
+                          </span>
+                        )}
+                      </p>
+
+                      <p className="text-xs text-gray-500">
+                        {formatCommunityDate(selectedPost.created_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {selectedPost.is_hidden && (
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+                      <EyeOff size={13} />
+                      Hidden
+                    </span>
+                  )}
+                </div>
+
+                {/* Post title and content */}
+                <div className="mt-3">
+                  <h2 className="break-words text-base font-bold text-gray-900">
+                    {selectedPost.title}
+                  </h2>
+
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-700">
+                    {selectedPost.content}
+                  </p>
+                </div>
+
+                {/* Route summary */}
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-[#f4f8fb] px-3 py-2 text-xs text-gray-700">
+                  <span className="font-semibold">
+                    {selectedPost.start_name}
+                  </span>
+
+                  <ArrowRight size={14} />
+
+                  <span className="font-semibold">
+                    {selectedPost.destination_name}
+                  </span>
+
+                  {selectedPost.transport_type && (
+                    <span className="ml-auto rounded-full bg-white px-2.5 py-1 text-[#12395A]">
+                      {selectedPost.transport_type}
+                    </span>
+                  )}
+                </div>
+
+                {/* Attached photos */}
+                {selectedPost.photos.length > 0 && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {selectedPost.photos.map((photo) => (
+                      <AdminCommunityPhoto
+                        key={photo.path}
+                        src={photo.url}
+                        alt={`Photo attached to ${selectedPost.title}`}
+                        className="h-32 w-full object-cover"
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Actual Community post map */}
+                <div className="mt-3">
+                  <CommunityPostMap
+                    start={{
+                      name: selectedPost.start_name,
+                      latitude: selectedPost.start_latitude,
+                      longitude: selectedPost.start_longitude,
+                    }}
+                    destination={{
+                      name: selectedPost.destination_name,
+                      latitude: selectedPost.destination_latitude,
+                      longitude: selectedPost.destination_longitude,
+                    }}
+                    transportType={selectedPost.transport_type ?? ""}
+                    routeColor={
+                      transportTypes.find(
+                        (type) =>
+                          type.id === selectedPost.transport_type_id,
+                      )?.color ?? "#2563eb"
+                    }
+                    height="h-[300px]"
+                  />
+
+                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-gray-600">
+                    <p>
+                      <strong>Start</strong>
+                      <br />
+                      {selectedPost.start_name}
+                    </p>
+
+                    <p>
+                      <strong>Destination</strong>
+                      <br />
+                      {selectedPost.destination_name}
+                    </p>
+                  </div>
+
+                  <p className="mt-2 text-xs text-gray-500">
+                    The line visualizes submitted locations and does not
+                    necessarily show a transit route.
+                  </p>
+                </div>
+
+                {/* Read-only engagement information */}
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
+                  <span className="community-reaction community-reaction-like inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm text-gray-600">
+                    <ThumbsUp size={16} />
+                    {selectedPost.upvotes}
+                  </span>
+
+                  <span className="community-reaction community-reaction-dislike inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm text-gray-600">
+                    <ThumbsDown size={16} />
+                    {selectedPost.downvotes}
+                  </span>
+
+                  <span className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm text-gray-600">
+                    <MessageSquare size={16} />
+                    {selectedPost.comment_count} Comments
+                  </span>
+                </div>
+
+                {/* Read-only comments section */}
+                <div className="mt-2 space-y-2 border-t border-gray-100 pt-3">
+                  {previewCommentsLoading && (
+                    <p
+                      role="status"
+                      className="text-sm text-gray-500"
+                    >
+                      Loading comments…
+                    </p>
+                  )}
+
+                  {previewCommentsError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-200 bg-red-50 px-3 py-3"
+                    >
+                      <p className="text-sm text-red-700">
+                        {previewCommentsError}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewReloadCount((count) => count + 1)
+                        }
+                        className="mt-2 text-xs font-semibold text-red-800 underline underline-offset-2"
+                      >
+                        Retry loading comments
+                      </button>
+                    </div>
+                  )}
+
+                  {!previewCommentsLoading &&
+                    !previewCommentsError &&
+                    previewComments.map((comment) => {
+                      const commentPhotos =
+                        previewAuthorPhotos[comment.author_id ?? ""];
+
+                      return (
+                        <div
+                          key={comment.id}
+                          className="rounded-lg bg-gray-50 px-3 py-2"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <CommunityAuthorAvatar
+                                photoUrl={commentPhotos?.profilePhotoUrl}
+                                googlePhotoUrl={
+                                  commentPhotos?.googleProfilePhotoUrl
+                                }
+                              />
+
+                              <strong className="flex min-w-0 items-center gap-1.5 truncate text-xs">
+                                <span className="truncate">
+                                  {comment.author_display_name}
+                                </span>
+
+                                {comment.author_is_admin && (
+                                  <span
+                                    aria-label="Admin"
+                                    className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]"
+                                  >
+                                    Admin
+                                  </span>
+                                )}
+                              </strong>
+                            </div>
+
+                            <time className="shrink-0 text-[11px] text-gray-500">
+                              {formatCommunityDate(comment.created_at)}
+                            </time>
+                          </div>
+
+                          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">
+                            {comment.content}
+                          </p>
+                        </div>
+                      );
+                    })}
+
+                  {!previewCommentsLoading &&
+                    !previewCommentsError &&
+                    previewComments.length === 0 && (
+                      <p className="text-sm text-gray-500">
+                        No comments yet.
+                      </p>
+                    )}
+                </div>
+              </article>
+
+              {deleteError && (
+                <p
+                  role="alert"
+                  className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+                >
+                  {deleteError}
+                </p>
+              )}
             </div>
 
-            <div className="mt-6 space-y-4">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                  Author
-                </p>
-                <p className="mt-1 font-semibold text-slate-800">
-                  {selectedPost.author_display_name}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                  Title
-                </p>
-                <p className="mt-1 font-semibold text-slate-800">
-                  {selectedPost.title}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                  Post content
-                </p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                  {selectedPost.content}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Transport</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
-                    {selectedPost.transport_type ?? "Unknown"}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Submitted</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
-                    {formatPostDate(selectedPost.created_at)}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Route</p>
-                  <p className="mt-1 text-sm font-semibold text-[#102E4D]">
-                    {selectedPost.start_name} → {selectedPost.destination_name}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Comments</p>
-                  <p className="mt-1 text-sm font-semibold text-[#102E4D]">
-                    {selectedPost.comment_count}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            {/* Admin moderation actions */}
+            <footer className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div className="flex items-center justify-between gap-3 sm:justify-start">
                 <div>
-                  <p className="text-xs text-slate-500">Visibility</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                    Post visibility
+                  </p>
+
+                  <p className="mt-0.5 text-sm font-semibold text-[#102E4D]">
                     {getPostVisibility(selectedPost)}
                   </p>
                 </div>
+
                 <button
                   type="button"
                   disabled={visibilityUpdatingId !== null}
                   onClick={() => void handleToggleVisibility(selectedPost)}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 transition hover:border-[#102E4D] hover:bg-blue-50 hover:text-[#102E4D] disabled:cursor-not-allowed disabled:opacity-50"
                 >
+                  {getPostVisibility(selectedPost) === "Visible" ? (
+                    <EyeOff size={15} />
+                  ) : (
+                    <Eye size={15} />
+                  )}
+
                   {visibilityUpdatingId === selectedPost.id
                     ? "Saving…"
                     : getPostVisibility(selectedPost) === "Visible"
@@ -666,51 +1100,25 @@ const handleLogout = async () => {
                 </button>
               </div>
 
-              <p className="border-t border-slate-100 pt-4 text-sm text-slate-600">
-                {selectedPost.upvotes} upvotes · {selectedPost.downvotes}{" "}
-                downvotes
-              </p>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={closePostDetails}
+                  className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  Close
+                </button>
 
-              {selectedPost.photos.length > 0 && (
-                <div className="grid grid-cols-2 gap-3">
-                  {selectedPost.photos.map((photo) => (
-                    <AdminCommunityPhoto
-                      key={photo.url}
-                      src={photo.url}
-                      alt=""
-                      className="h-36 w-full rounded-lg object-cover"
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {deleteError && (
-              <p
-                role="alert"
-                className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-              >
-                {deleteError}
-              </p>
-            )}
-
-            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={closePostDetails}
-                className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => void handleDeletePost(selectedPost.id)}
-                className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-              >
-                {isDeleting ? "Deleting..." : "Delete Post"}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => void handleDeletePost(selectedPost.id)}
+                  className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isDeleting ? "Deleting..." : "Delete Post"}
+                </button>
+              </div>
+            </footer>
           </section>
         </div>
       )}
