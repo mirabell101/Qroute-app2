@@ -117,8 +117,7 @@ export default function AdminSidebar({
     <Sidebar
       ariaLabel="QRoute admin sidebar"
       zIndexClassName="z-40"
-      menuLabel="Main Menu"
-      headerSubtitle="Administration"
+      menuLabel="Menu"
       logo={
         <>
           {/* Collapsed: Q icon only */}
