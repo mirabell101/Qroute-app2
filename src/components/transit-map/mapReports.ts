@@ -143,10 +143,11 @@ export async function submitMapReport(
     p_description: description.length > 0 ? description : null,
   };
 
-  // Keep the call bound to the app's authenticated Supabase client while
-  // allowing projects whose generated Database type has not yet included
-  // this already-deployed RPC to compile without changing supabase.ts.
-  const callRpc = supabase.rpc as unknown as (
+  // The generated Supabase Database type may not yet include this deployed
+  // RPC. Keep the narrow cast, but bind rpc to the original client: the
+  // Supabase RPC implementation reads client state (including `rest`) from
+  // its `this` context. Calling a detached rpc function loses that context.
+  const callRpc = supabase.rpc.bind(supabase) as unknown as (
     functionName: "submit_map_report",
     rpcArgs: SubmitMapReportRpcArgs,
   ) => PromiseLike<SubmitMapReportRpcResponse>;

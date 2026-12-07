@@ -51,6 +51,7 @@ import Saved from "./pages/registered-user/saved/saved";
 import RecentSearches from "./pages/registered-user/recent-searches/recent-searches";
 import UserNotifications from "./pages/registered-user/notifications/notifications";
 import DisplayNameGAuth from "./pages/registered-user/display-name-gauth";
+import MyMapReports from "./pages/registered-user/my-reports/my-reports";
 // ============================================================
 // ADMIN PAGES
 // ============================================================
@@ -766,6 +767,7 @@ function App() {
             <Route path="/home" element={googleOAuthSessionPendingVerification ? (<LoadingScreen />) : homeRouteMode === "loading" ? (<LoadingScreen />) : homeRouteMode === "visitor" ? (<Landing currentUserId={currentUserId} onLogout={handleLogout}/>) : !authenticatedIdentity ? (<Navigate to="/login" replace/>) : !currentUserRole ? (roleLoading ? (<LoadingScreen />) : (<RoleVerificationError />)) : currentUserHomeRedirectPath ? (<Navigate to={currentUserHomeRedirectPath} replace/>) : (protectedPage((userId) => (<Home currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>)))}/>
             <Route path="/notifications" element={protectedPage((userId) => (<UserNotifications currentUserId={userId} isAdmin={currentUserRole === "admin"}/>))}/>
             <Route path="/saved" element={protectedPage((userId) => (<Saved currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
+            <Route path="/my-reports" element={protectedPage((userId) => (<MyMapReports currentUserId={userId} />))}/>
             <Route path="/recents" element={googleOAuthSessionPendingVerification || authLoading ? (<LoadingScreen />) : (<RecentSearches key={sessionProviderKey} currentUserId={currentUserId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>)}/>
             <Route path="/contribution" element={protectedPage((userId) => (<Contribution currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
             <Route path="/profile" element={protectedPage((userId) => (<Profile currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
