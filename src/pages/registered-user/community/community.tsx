@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
-  Bell,
   EyeOff,
   Flag,
   ImagePlus,
@@ -1018,8 +1017,6 @@ export default function Community({
       <div className="ml-[64px] min-h-screen sm:ml-[72px] lg:ml-[250px]">
         <PageHeader title="QRoute Community" description="Share commute questions and local experiences." className="fixed left-[64px] right-0 top-0 z-[1500] min-h-[104px] min-w-0 sm:left-[72px] lg:left-[250px]">
           <div className="relative flex items-center gap-3">
-  <Bell size={19} className="text-gray-500" />
-
   <ProfileDropdown
     currentUserId={currentUserId}
     onLogout={async () => {

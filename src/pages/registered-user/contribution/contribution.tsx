@@ -7,7 +7,6 @@ import {
 } from "react";
 
 import {
-  Bell,
   Plus,
 } from "lucide-react";
 
@@ -2305,17 +2304,6 @@ export default function Contribution({
   description="Add terminals and stops, create routes, or propose changes to an existing approved route."
 >
   <div className="relative flex shrink-0 items-center justify-end gap-3">
-
-    {/* Notification Button */}
-    <button
-      type="button"
-      onClick={() => setNotice("Notifications are not available here yet.")}
-      title="Notifications"
-      aria-label="Notifications"
-      className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#12395A] shadow-sm transition hover:bg-gray-100"
-    >
-      <Bell size={20} strokeWidth={2} />
-    </button>
 
 {/* Reusable Profile Dropdown */}
 <ProfileDropdown

@@ -1,7 +1,6 @@
 
 import { useState } from "react";
 import {
-  Bell,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -85,15 +84,6 @@ export default function RecentSearches({
         description="Your recently selected routes, stops, and terminals."
       >
         <div className="relative flex shrink-0 items-center justify-end gap-3">
-          <button
-            type="button"
-            title="Notifications"
-            aria-label="Notifications"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-gray-600 transition hover:bg-gray-100"
-          >
-            <Bell size={20} strokeWidth={2} />
-          </button>
-
           <ProfileDropdown
             currentUserId={currentUserId}
             onLogout={onLogout}
