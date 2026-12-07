@@ -6,3 +6,4 @@ export * from "./routes.ts";
 export * from "./users.ts";
 export * from "./reports.ts";
 export * from "./community.ts";
+export * from "./mapReports.ts";

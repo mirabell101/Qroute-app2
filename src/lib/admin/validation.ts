@@ -8,3 +8,4 @@ export * from "./validators/mapImages";
 export * from "./validators/users";
 export * from "./validators/reports";
 export * from "./validators/notifications";
+export * from "./validators/mapReports";

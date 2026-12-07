@@ -1,4 +1,5 @@
 import L from "leaflet";
+import "./mapIcons.css";
 
 export type MapIconKind =
   | "terminal"
@@ -115,6 +116,8 @@ const ICONS: Record<MapIconKind, IconSpec> = {
   },
 };
 
+const QROUTE_DIV_ICON_CLASS = "qroute-map-div-icon";
+
 const cache = new Map<string, L.Icon | L.DivIcon>();
 const endpointIconCache = new Map<string, L.DivIcon>();
 const vehicleIconCache = new Map<string, L.DivIcon>();
@@ -169,7 +172,7 @@ export function getEndpointMapIcon(
   const color = role === "boarding" ? "#16a34a" : "#dc2626";
 
   const icon = L.divIcon({
-    className: "",
+    className: QROUTE_DIV_ICON_CLASS,
     iconSize: [38, 38],
     iconAnchor: [19, 38],
     popupAnchor: [0, -38],
@@ -204,7 +207,7 @@ export function getVehicleMapIcon(
   if (cached) return cached;
 
   const icon = L.divIcon({
-    className: "",
+    className: QROUTE_DIV_ICON_CLASS,
     iconSize: [34, 34],
     iconAnchor: [17 - displayOffsetX, 17],
     popupAnchor: [0, -17],
@@ -284,7 +287,7 @@ export function getMapIcon(
         popupAnchor,
       })
     : L.divIcon({
-        className: "",
+        className: QROUTE_DIV_ICON_CLASS,
         iconSize: spec.size,
         iconAnchor,
         popupAnchor,

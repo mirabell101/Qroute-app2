@@ -3,8 +3,9 @@ import {
   getAdminMapImagesForLocation,
   getAdminMapImagesForProposal,
   getRouteManagementData,
-  getRouteArchiveRecoveryStatuses,
+  getArchiveRecoveryStatuses,
   type AdminRouteArchiveRecoveryStatus,
+  type AdminStandaloneLocationArchiveRecoveryStatus,
   type AdminMapImage,
   type AdminMapImageLocationType,
   type AdminRouteChangeProposalRecord,
@@ -62,10 +63,16 @@ export function useRouteManagementData({
   const [reviewImagesLoading, setReviewImagesLoading] = useState(false);
   const [reviewImagesError, setReviewImagesError] = useState<string | null>(null);
   const [imageRefreshVersion, setImageRefreshVersion] = useState(0);
-  const [archiveRecoveryStatuses, setArchiveRecoveryStatuses] = useState<AdminRouteArchiveRecoveryStatus[]>([]);
+
+  const [archiveRecoveryStatuses, setArchiveRecoveryStatuses] = useState<
+    AdminRouteArchiveRecoveryStatus[]
+  >([]);
+  const [standaloneLocationArchiveRecoveryStatuses, setStandaloneLocationArchiveRecoveryStatuses] =
+    useState<AdminStandaloneLocationArchiveRecoveryStatus[]>([]);
   const [archiveRecoveryLoading, setArchiveRecoveryLoading] = useState(false);
   const [archiveRecoveryError, setArchiveRecoveryError] = useState<string | null>(null);
 
+  // Verify the current authenticated user's Route Management role.
   useEffect(() => {
     let active = true;
     const identity = sessionIdentity;
@@ -79,7 +86,9 @@ export function useRouteManagementData({
           ? "Please sign in to continue."
           : "The active session could not be verified.",
       );
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     void getUserRole(userId, identity)
@@ -92,12 +101,19 @@ export function useRouteManagementData({
       .catch((error: unknown) => {
         if (!active || !isCurrentAuthenticatedSession(identity)) return;
         setRole(null);
-        setRoleError(error instanceof Error ? error.message : "Unable to verify your role.");
+        setRoleError(
+          error instanceof Error
+            ? error.message
+            : "Unable to verify your role.",
+        );
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [userId, sessionIdentity?.generation, sessionSnapshot.status]);
 
+  // Load route, stop, terminal, transport type, and proposal records.
   useEffect(() => {
     let active = true;
     const identity = sessionIdentity;
@@ -111,13 +127,17 @@ export function useRouteManagementData({
       if (userId) {
         setErrorMessage("The active session could not be verified. Please try again.");
       }
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     if (!isCurrentAuthenticatedSession(identity)) {
       setIsLoading(false);
       setErrorMessage("The active session could not be verified. Please try again.");
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     setIsLoading(true);
@@ -132,23 +152,29 @@ export function useRouteManagementData({
         if (!active || !isCurrentAuthenticatedSession(identity)) return;
         setDataOwnerId(null);
         setData(emptyData);
-        setErrorMessage(error instanceof Error ? error.message : "Unable to load records.");
+        setErrorMessage(
+          error instanceof Error ? error.message : "Unable to load records.",
+        );
       })
       .finally(() => {
-        if (active && isCurrentAuthenticatedSession(identity)) setIsLoading(false);
+        if (active && isCurrentAuthenticatedSession(identity)) {
+          setIsLoading(false);
+        }
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [userId, sessionIdentity?.generation, sessionSnapshot.status, retryCount]);
 
-
-  // Archive snapshots are internal database data. Only administrators receive
-  // safe recovery summaries from the dedicated admin-only endpoint.
+  // Archive snapshots are internal database data. Administrators receive only
+  // safe route and standalone-location recovery summaries from this endpoint.
   useEffect(() => {
     let active = true;
     const identity = sessionIdentity;
 
     setArchiveRecoveryStatuses([]);
+    setStandaloneLocationArchiveRecoveryStatuses([]);
     setArchiveRecoveryError(null);
 
     if (
@@ -159,23 +185,27 @@ export function useRouteManagementData({
       !isCurrentAuthenticatedSession(identity)
     ) {
       setArchiveRecoveryLoading(false);
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     setArchiveRecoveryLoading(true);
-    void getRouteArchiveRecoveryStatuses(userId)
+    void getArchiveRecoveryStatuses(userId)
       .then((statuses) => {
         if (!active || !isCurrentAuthenticatedSession(identity)) return;
-        setArchiveRecoveryStatuses(statuses);
+        setArchiveRecoveryStatuses(statuses.routes);
+        setStandaloneLocationArchiveRecoveryStatuses(statuses.standaloneLocations);
         setArchiveRecoveryError(null);
       })
       .catch((error: unknown) => {
         if (!active || !isCurrentAuthenticatedSession(identity)) return;
         setArchiveRecoveryStatuses([]);
+        setStandaloneLocationArchiveRecoveryStatuses([]);
         setArchiveRecoveryError(
           error instanceof Error
             ? error.message
-            : "Unable to check route archive recovery status.",
+            : "Unable to check archive recovery status.",
         );
       })
       .finally(() => {
@@ -184,9 +214,12 @@ export function useRouteManagementData({
         }
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [userId, role, sessionIdentity?.generation, sessionSnapshot.status, retryCount]);
 
+  // Load administrator-only image previews for the selected location/proposal.
   useEffect(() => {
     let active = true;
     const identity = sessionIdentity;
@@ -196,14 +229,18 @@ export function useRouteManagementData({
     );
 
     if (
-      !userId || !identity || identity.userId !== userId ||
+      !userId ||
+      !identity ||
+      identity.userId !== userId ||
       !isCurrentAuthenticatedSession(identity) ||
       (!selectedProposal && !hasLocationTarget)
     ) {
       setReviewImages([]);
       setReviewImagesLoading(false);
       setReviewImagesError(null);
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     const imageRequest = selectedProposal
@@ -220,12 +257,16 @@ export function useRouteManagementData({
 
     void imageRequest
       .then((images) => {
-        if (active && isCurrentAuthenticatedSession(identity)) setReviewImages(images);
+        if (active && isCurrentAuthenticatedSession(identity)) {
+          setReviewImages(images);
+        }
       })
       .catch((error: unknown) => {
         if (active && isCurrentAuthenticatedSession(identity)) {
           setReviewImagesError(
-            error instanceof Error ? error.message : "Unable to load map photographs.",
+            error instanceof Error
+              ? error.message
+              : "Unable to load map photographs.",
           );
         }
       })
@@ -233,7 +274,9 @@ export function useRouteManagementData({
         if (active) setReviewImagesLoading(false);
       });
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [
     userId,
     sessionIdentity?.generation,
@@ -263,6 +306,7 @@ export function useRouteManagementData({
     setReviewImagesError,
     setImageRefreshVersion,
     archiveRecoveryStatuses,
+    standaloneLocationArchiveRecoveryStatuses,
     archiveRecoveryLoading,
     archiveRecoveryError,
   };

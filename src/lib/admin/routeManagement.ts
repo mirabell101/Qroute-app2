@@ -1,3 +1,4 @@
+
 import { requestRouteManagement } from "./request";
 import {
   isAdminRouteChangeProposalRecord,
@@ -27,6 +28,7 @@ export async function getRouteManagementData(
   }
 
   const records = payload.records;
+
   if (
     !Array.isArray(records.routes) ||
     !records.routes.every(isAdminRouteRecord) ||
@@ -103,17 +105,31 @@ export async function moderateRouteChangeProposal(
     throw new Error("Moderation notes cannot exceed 500 characters.");
   }
 
-  const payload = await requestRouteManagement(`/proposals/${proposalId}/moderation`, expectedUserId, {
-    method: "POST",
-    body: {
-      action,
-      ...(moderationNote !== undefined ? { moderation_note: moderationNote } : {}),
+  const payload = await requestRouteManagement(
+    `/proposals/${proposalId}/moderation`,
+    expectedUserId,
+    {
+      method: "POST",
+      body: {
+        action,
+        ...(moderationNote !== undefined
+          ? { moderation_note: moderationNote }
+          : {}),
+      },
     },
-  });
+  );
 
-  const result = normalizeAdminRouteChangeProposalModerationResult(payload.result);
-  if (!result || !isAdminRouteChangeProposalModerationResult(result)) {
-    throw new Error("Route Management returned an invalid proposal moderation result.");
+  const result = normalizeAdminRouteChangeProposalModerationResult(
+    payload.result,
+  );
+
+  if (
+    !result ||
+    !isAdminRouteChangeProposalModerationResult(result)
+  ) {
+    throw new Error(
+      "Route Management returned an invalid proposal moderation result.",
+    );
   }
 
   return result;
