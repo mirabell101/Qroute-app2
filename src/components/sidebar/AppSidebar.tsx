@@ -106,7 +106,8 @@ export default function AppSidebar({
 
     try {
       await logoutCurrentDevice();
-      navigate("/login", { replace: true });
+      // Same as the profile dropdown: go straight to the visitor home page.
+      window.location.href = "/";
     } catch (error: unknown) {
       setLogoutError(
         error instanceof Error
