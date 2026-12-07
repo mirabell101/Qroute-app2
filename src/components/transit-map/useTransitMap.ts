@@ -136,7 +136,12 @@ import type { PointImage } from "@/lib/mapImages";
 // ============================================================
 
 import {
-  createCurrentLocationRequester,
+  createCurrentLocationWatcher,
+} from "@/lib/currentLocation";
+
+import type {
+  CurrentLocationFailure,
+  CurrentLocationFix,
 } from "@/lib/currentLocation";
 
 // ============================================================
@@ -147,7 +152,22 @@ export type LocationStatus =
   | "idle"
   | "loading"
   | "success"
+  | "denied"
+  | "unavailable"
   | "error";
+
+export interface TransitMapOptions {
+  /**
+   * Controls whether the first successful GPS fix can initially center
+   * the map.
+   *
+   * Set this to false when Home is opening an explicit saved selection
+   * or community map location.
+   *
+   * This setting is captured once per hook mount.
+   */
+  initialLocationCenterEnabled?: boolean;
+}
 
 export type Coordinates = [number, number];
 
@@ -337,30 +357,67 @@ function isValidRouteId(value: number): boolean {
 
 export function useTransitMap(
   currentUserId: string | null | undefined = undefined,
+  options: TransitMapOptions = {},
 ) {
   const { record: recordRecentSearch } = useRecentSearches();
+
+  // ==========================================================
+  // INITIAL LOCATION CENTERING PREFERENCE
+  // ==========================================================
+
+  /**
+   * Capture this option once per page mount.
+   *
+   * Home may clear React Router navigation state after restoring a
+   * bookmark or community map location. Capturing this value prevents
+   * that state cleanup from unexpectedly enabling initial GPS centering.
+   */
+  const initialLocationCenterEnabled = useRef(
+    options.initialLocationCenterEnabled ?? true,
+  ).current;
 
   // ==========================================================
   // CURRENT LOCATION
   // ==========================================================
 
   const geolocation =
-    typeof navigator === "undefined" ? null : navigator.geolocation;
+    typeof navigator === "undefined"
+      ? null
+      : navigator.geolocation ?? null;
 
-  const requestLocation = useMemo(
-    () => createCurrentLocationRequester(geolocation),
+  /**
+   * One watcher instance is shared throughout this hook's lifetime.
+   * It is started automatically and stopped during effect cleanup.
+   */
+  const locationWatcher = useMemo(
+    () => createCurrentLocationWatcher(geolocation),
     [geolocation],
   );
 
-  const [currentPosition, setCurrentPosition] =
-    useState<Coordinates | null>(null);
+  /**
+   * Preserve the complete latest GPS fix.
+   *
+   * The marker uses coordinates, while the accuracy circle uses accuracy.
+   * Heading and speed are retained for possible future map enhancements.
+   */
+  const [currentLocationFix, setCurrentLocationFix] =
+    useState<CurrentLocationFix | null>(null);
+
+  const currentPosition =
+    currentLocationFix?.coordinates ?? null;
+
+  const currentLocationAccuracy =
+    currentLocationFix?.accuracy ?? null;
+
   const [locationStatus, setLocationStatus] =
     useState<LocationStatus>("idle");
+
   const [locationError, setLocationError] =
     useState<string | null>(null);
-  const [showLocationPopup, setShowLocationPopup] = useState(false);
 
-  const locationRequestInFlight = useRef(false);
+  const [showLocationPopup, setShowLocationPopup] =
+    useState(false);
+
   const locationPopupTimer = useRef<number | null>(null);
 
   // ==========================================================
@@ -978,54 +1035,99 @@ export function useTransitMap(
   }, []);
 
   // ==========================================================
-  // CURRENT LOCATION REQUEST
+  // LOCATION NOTIFICATIONS
   // ==========================================================
 
-  const requestCurrentLocation = useCallback(async () => {
-    if (locationRequestInFlight.current) return;
-
-    locationRequestInFlight.current = true;
-
+  const dismissLocationPopup = useCallback(() => {
     if (locationPopupTimer.current !== null) {
       window.clearTimeout(locationPopupTimer.current);
       locationPopupTimer.current = null;
     }
 
-    setShowLocationPopup(true);
-    setLocationStatus("loading");
-    setLocationError(null);
+    setShowLocationPopup(false);
+  }, []);
 
-    try {
-      setCurrentPosition(await requestLocation());
-      setLocationStatus("success");
-    } catch (cause: unknown) {
-      setLocationStatus("error");
-      setLocationError(
-        cause instanceof Error
-          ? cause.message
-          : "Unable to determine your current location.",
-      );
-    } finally {
-      locationRequestInFlight.current = false;
-      locationPopupTimer.current = window.setTimeout(() => {
-        setShowLocationPopup(false);
-        locationPopupTimer.current = null;
-      }, 4000);
-    }
-  }, [requestLocation]);
-
-  // ==========================================================
-  // LOCATION POPUP CLEANUP
-  // ==========================================================
-
-  useEffect(
-    () => () => {
+  const showLocationFailure = useCallback(
+    (failure: CurrentLocationFailure) => {
       if (locationPopupTimer.current !== null) {
         window.clearTimeout(locationPopupTimer.current);
       }
+
+      setLocationStatus(failure.kind);
+      setLocationError(failure.message);
+      setShowLocationPopup(true);
+
+      // Automatically dismiss the notification after five seconds.
+      locationPopupTimer.current = window.setTimeout(() => {
+        setShowLocationPopup(false);
+        locationPopupTimer.current = null;
+      }, 5000);
     },
     [],
   );
+
+  // ==========================================================
+  // START / RETRY LOCATION TRACKING
+  // ==========================================================
+
+  const startLocationTracking = useCallback(() => {
+    // Remove an earlier error notification before retrying.
+    dismissLocationPopup();
+
+    setLocationStatus("loading");
+    setLocationError(null);
+
+    locationWatcher.start(
+      (fix) => {
+        // Store every successful location update.
+        // This updates the marker without moving the map camera.
+        setCurrentLocationFix(fix);
+
+        setLocationStatus("success");
+        setLocationError(null);
+
+        // A successful GPS update clears any previous location error.
+        dismissLocationPopup();
+      },
+      (failure) => {
+        // A permission denial cannot recover while this watcher remains
+        // active. Stop it until the user retries after changing permissions.
+        if (failure.kind === "denied") {
+          locationWatcher.stop();
+        }
+
+        // Keep the last successful GPS position if a later update fails.
+        showLocationFailure(failure);
+      },
+    );
+  }, [
+    locationWatcher,
+    dismissLocationPopup,
+    showLocationFailure,
+  ]);
+
+  const retryCurrentLocation = useCallback(() => {
+    startLocationTracking();
+  }, [startLocationTracking]);
+
+  // ==========================================================
+  // AUTOMATIC LOCATION TRACKING + CLEANUP
+  // ==========================================================
+
+  useEffect(() => {
+    // Start live location tracking automatically when the map mounts.
+    startLocationTracking();
+
+    return () => {
+      // Stop the browser watcher when the map unmounts.
+      locationWatcher.stop();
+
+      if (locationPopupTimer.current !== null) {
+        window.clearTimeout(locationPopupTimer.current);
+        locationPopupTimer.current = null;
+      }
+    };
+  }, [startLocationTracking, locationWatcher]);
 
   // ==========================================================
   // LOAD ROUTE LAYER
@@ -2418,10 +2520,14 @@ export function useTransitMap(
   return {
     // Location
     currentPosition,
+    currentLocationAccuracy,
+    currentLocationFix,
     locationStatus,
     locationError,
     showLocationPopup,
-    requestCurrentLocation,
+    initialLocationCenterEnabled,
+    retryCurrentLocation,
+    dismissLocationPopup,
 
     // Loading / errors
     stopsLoading,

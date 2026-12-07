@@ -1,8 +1,19 @@
-import { Fragment, useEffect, useMemo } from "react";
-
-import { LocateFixed, MapPin } from "lucide-react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import {
+  LocateFixed,
+  MapPin,
+  RefreshCw,
+  X,
+} from "lucide-react";
+
+import {
+  Circle,
   MapContainer,
   Marker,
   Popup,
@@ -74,24 +85,145 @@ function getRouteDashArray(routeId: number, transportName: string): string {
 // CURRENT LOCATION MARKER
 // ============================================================
 
+/**
+ * Displays the latest GPS position.
+ *
+ * This component intentionally does not use useMap() and never moves
+ * the map camera. New GPS coordinates only update the marker and circle.
+ */
 function CurrentLocationMarker({
   position,
+  accuracy,
 }: {
   position: Coordinates | null;
+  accuracy: number | null;
+}) {
+  if (!position) return null;
+
+  const hasValidAccuracy =
+    accuracy !== null &&
+    Number.isFinite(accuracy) &&
+    accuracy > 0;
+
+  return (
+    <>
+      {/* GPS ACCURACY AREA */}
+      {hasValidAccuracy && (
+        <Circle
+          center={position}
+          radius={accuracy}
+          pathOptions={{
+            color: "#2563eb",
+            fillColor: "#3b82f6",
+            fillOpacity: 0.12,
+            opacity: 0.35,
+            weight: 1,
+          }}
+        />
+      )}
+
+      {/* CURRENT LOCATION DOT */}
+      <Marker
+        position={position}
+        icon={getMapIcon("current_location")}
+        zIndexOffset={2000}
+      >
+        <Popup>Your current location</Popup>
+      </Marker>
+    </>
+  );
+}
+
+// ============================================================
+// CURRENT LOCATION VIEWPORT
+// ============================================================
+
+/**
+ * Handles the initial GPS centering and exposes the Leaflet instance
+ * for the manual bottom-right recenter control.
+ *
+ * It deliberately does not respond to subsequent GPS position updates
+ * after the initial centering opportunity has been consumed.
+ */
+function CurrentLocationViewport({
+  position,
+  initialCenterEnabled,
+  hasExplicitMapTarget,
+  mapRef,
+}: {
+  position: Coordinates | null;
+  initialCenterEnabled: boolean;
+  hasExplicitMapTarget: boolean;
+  mapRef: { current: L.Map | null };
 }) {
   const map = useMap();
 
+  const initialCenterResolved = useRef(false);
+  const userMovedMap = useRef(false);
+
+  // ----------------------------------------------------------
+  // EXPOSE LEAFLET MAP INSTANCE
+  // ----------------------------------------------------------
+
   useEffect(() => {
-    if (position) moveToCurrentLocation(map, position);
-  }, [map, position]);
+    mapRef.current = map;
 
-  if (!position) return null;
+    return () => {
+      if (mapRef.current === map) {
+        mapRef.current = null;
+      }
+    };
+  }, [map, mapRef]);
 
-  return (
-    <Marker position={position} icon={getMapIcon("current_location")}>
-      <Popup>Your current location</Popup>
-    </Marker>
-  );
+  // ----------------------------------------------------------
+  // DETECT MANUAL MAP MOVEMENT
+  // ----------------------------------------------------------
+
+  useEffect(() => {
+    const handleUserDragStart = () => {
+      userMovedMap.current = true;
+    };
+
+    map.on("dragstart", handleUserDragStart);
+
+    return () => {
+      map.off("dragstart", handleUserDragStart);
+    };
+  }, [map]);
+
+  // ----------------------------------------------------------
+  // INITIAL GPS CENTERING
+  // ----------------------------------------------------------
+
+  useEffect(() => {
+    if (!position || initialCenterResolved.current) return;
+
+    /**
+     * Consume this opportunity on the first successful GPS fix.
+     *
+     * It must not be repeated when the GPS watcher supplies newer
+     * coordinates or a more accurate position.
+     */
+    initialCenterResolved.current = true;
+
+    // Preserve explicit navigation destinations.
+    if (
+      !initialCenterEnabled ||
+      hasExplicitMapTarget ||
+      userMovedMap.current
+    ) {
+      return;
+    }
+
+    moveToCurrentLocation(map, position);
+  }, [
+    map,
+    position,
+    initialCenterEnabled,
+    hasExplicitMapTarget,
+  ]);
+
+  return null;
 }
 
 // ============================================================
@@ -191,8 +323,8 @@ export function TransitMapCanvas({
   const {
     // Location
     currentPosition,
-    locationStatus,
-    requestCurrentLocation,
+    currentLocationAccuracy,
+    initialLocationCenterEnabled,
 
     // Selected place
     selectedPlace,
@@ -226,6 +358,29 @@ export function TransitMapCanvas({
     handlePlaceSelect,
     handleRouteLineSelect,
   } = map;
+
+  // ----------------------------------------------------------
+  // LEAFLET MAP REFERENCE
+  // ----------------------------------------------------------
+
+  const leafletMapRef = useRef<L.Map | null>(null);
+
+  // ----------------------------------------------------------
+  // EXPLICIT MAP TARGET
+  // ----------------------------------------------------------
+
+  /**
+   * These selections have priority over initial GPS centering.
+   *
+   * For saved bookmarks and community map navigation, Home also passes
+   * initialLocationCenterEnabled=false to the controller.
+   */
+  const hasExplicitMapTarget = Boolean(
+    selectedPlace ||
+    pinnedMapLocation ||
+    selectedRouteId ||
+    isJourneyViewActive
+  );
 
   // ----------------------------------------------------------
   // FINAL DEFENSIVE VISIBILITY CHECKS
@@ -295,12 +450,26 @@ export function TransitMapCanvas({
    * While a passenger journey is active, frame only its segment. During
    * saved-journey restoration, the segment may not be ready yet; in that
    * case do not briefly frame the full route.
+   *
+   * Memoizing this array is important: GPS marker updates rerender this
+   * component, but must not repeatedly trigger RouteViewport.flyToBounds().
    */
-  const routeViewportPositions = isJourneyViewActive
-    ? journeyGeometry?.positions ?? []
-    : eligibleRouteLayers.flatMap(
+  const routeViewportPositions = useMemo(
+    () => {
+      if (isJourneyViewActive) {
+        return journeyGeometry?.positions ?? [];
+      }
+
+      return eligibleRouteLayers.flatMap(
         (layer) => layer.geometry?.positions ?? [],
       );
+    },
+    [
+      isJourneyViewActive,
+      journeyGeometry?.positions,
+      eligibleRouteLayers,
+    ],
+  );
 
   return (
     <section className="absolute inset-0 z-0 h-full w-full">
@@ -329,10 +498,25 @@ export function TransitMapCanvas({
             VIEWPORT AND LOCATION MARKERS
         ================================================== */}
 
-        {/* GPS and community pins are independent overlays. They are not
-            database transit locations and are never removed by the status
-            filters below. */}
-        <CurrentLocationMarker position={currentPosition} />
+        {/*
+          GPS and community pins are independent overlays. They are not
+          database transit locations and are never removed by the status
+          filters below.
+        */}
+
+        {/* INITIAL GPS CENTERING + LEAFLET MAP REFERENCE */}
+        <CurrentLocationViewport
+          position={currentPosition}
+          initialCenterEnabled={initialLocationCenterEnabled}
+          hasExplicitMapTarget={hasExplicitMapTarget}
+          mapRef={leafletMapRef}
+        />
+
+        {/* LIVE CURRENT LOCATION MARKER + ACCURACY CIRCLE */}
+        <CurrentLocationMarker
+          position={currentPosition}
+          accuracy={currentLocationAccuracy}
+        />
 
         <PlaceViewport
           position={
@@ -646,11 +830,31 @@ export function TransitMapCanvas({
 
       <button
         type="button"
-        aria-label="Show my location"
-        title="Show my location"
-        disabled={locationStatus === "loading"}
-        onClick={() => void requestCurrentLocation()}
-        className="absolute bottom-10 right-4 z-[1000] flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        aria-label="Center map on my current location"
+        title={
+          currentPosition
+            ? "Center map on my current location"
+            : "Your current location is not available yet"
+        }
+        disabled={!currentPosition}
+        onClick={() => {
+          const latestPosition = currentPosition;
+          const leafletMap = leafletMapRef.current;
+
+          if (!latestPosition || !leafletMap) return;
+
+          // Recenter using the latest GPS fix.
+          // Do not request a new position or restart the watcher.
+          moveToCurrentLocation(leafletMap, latestPosition);
+        }}
+        className="
+          absolute bottom-10 right-4 z-[1000]
+          flex h-11 w-11 items-center justify-center
+          rounded-lg border border-slate-200
+          bg-white text-blue-600 shadow-md
+          transition-colors hover:bg-slate-50
+          disabled:cursor-not-allowed disabled:opacity-50
+        "
       >
         <LocateFixed size={20} aria-hidden="true" />
       </button>
@@ -674,44 +878,116 @@ export function TransitMapStatus({
     showLocationPopup,
     locationStatus,
     locationError,
+    retryCurrentLocation,
+    dismissLocationPopup,
     terminalsLoading,
     terminalError,
   } = map;
 
+  const isPermissionDenied = locationStatus === "denied";
+
+  const showLocationError =
+    showLocationPopup &&
+    (
+      isPermissionDenied ||
+      locationStatus === "unavailable" ||
+      locationStatus === "error"
+    );
+
   return (
     <>
-      {/* LOCATION STATUS */}
-      {showLocationPopup && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="absolute bottom-5 right-20 z-[3000] max-w-sm rounded-xl bg-white px-4 py-3 text-sm shadow-lg"
-        >
-          {locationStatus === "loading" && (
-            <p className="text-gray-700">Getting your location...</p>
-          )}
+      {/* ==================================================
+          LOCATION ERROR NOTIFICATION
+      ================================================== */}
 
-          {locationStatus === "success" && (
-            <p className="text-green-700">
-              <MapPin size={16} className="mr-1 inline" />
-              Your location has been detected.
+      {showLocationError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="
+            fixed right-4 top-[112px] z-[4000]
+            w-[min(360px,calc(100vw-88px))]
+            rounded-xl border border-slate-200
+            bg-white p-4 shadow-xl
+            sm:top-[120px]
+          "
+        >
+          {/* HEADER */}
+          <div className="flex items-center gap-2">
+            <MapPin
+              size={19}
+              className={
+                isPermissionDenied
+                  ? "shrink-0 text-red-600"
+                  : "shrink-0 text-amber-600"
+              }
+            />
+
+            <p className="min-w-0 flex-1 text-sm font-semibold text-gray-900">
+              {isPermissionDenied
+                ? "Location permission denied"
+                : "Location unavailable"}
+            </p>
+
+            <button
+              type="button"
+              aria-label="Dismiss location notification"
+              title="Dismiss"
+              onClick={dismissLocationPopup}
+              className="
+                flex h-7 w-7 shrink-0 items-center
+                justify-center rounded-md text-gray-500
+                transition-colors hover:bg-gray-100
+                hover:text-gray-900
+              "
+            >
+              <X size={17} />
+            </button>
+          </div>
+
+          {/* DESCRIPTION */}
+          <p className="mt-2 text-sm leading-relaxed text-gray-600">
+            {locationError}
+          </p>
+
+          {isPermissionDenied && (
+            <p className="mt-1 text-xs leading-relaxed text-gray-500">
+              Your map remains fully usable. You may need to allow
+              location access through your browser&apos;s site settings
+              before trying again.
             </p>
           )}
 
-          {locationStatus === "error" && (
-            <p className="text-red-700">{locationError}</p>
-          )}
+          {/* RETRY */}
+          <button
+            type="button"
+            onClick={retryCurrentLocation}
+            className="
+              mt-3 inline-flex items-center gap-2
+              rounded-lg bg-blue-600 px-3 py-2
+              text-sm font-semibold text-white
+              transition-colors hover:bg-blue-700
+            "
+          >
+            <RefreshCw size={15} />
+            {isPermissionDenied ? "Try again" : "Retry location"}
+          </button>
         </div>
       )}
 
-      {/* TERMINAL STATUS */}
+      {/* ==================================================
+          TERMINAL STATUS
+      ================================================== */}
+
       {(terminalsLoading || terminalError) && (
         <div
           role={terminalError ? "alert" : "status"}
           className={terminalStatusClassName}
         >
           {terminalsLoading && (
-            <p className="text-gray-700">Loading saved terminals...</p>
+            <p className="text-gray-700">
+              Loading saved terminals...
+            </p>
           )}
 
           {terminalError && (
