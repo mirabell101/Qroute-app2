@@ -7,7 +7,6 @@ import {
 } from "react";
 
 import {
-  Bell,
   Plus,
 } from "lucide-react";
 
@@ -2306,17 +2305,6 @@ export default function Contribution({
 >
   <div className="relative flex shrink-0 items-center justify-end gap-3">
 
-    {/* Notification Button */}
-    <button
-      type="button"
-      onClick={() => setNotice("Notifications are not available here yet.")}
-      title="Notifications"
-      aria-label="Notifications"
-      className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#12395A] shadow-sm transition hover:bg-gray-100"
-    >
-      <Bell size={20} strokeWidth={2} />
-    </button>
-
 {/* Reusable Profile Dropdown */}
 <ProfileDropdown
   currentUserId={currentUserId}
@@ -2327,7 +2315,7 @@ export default function Contribution({
 </div>
 </MapHeader>
       <section className="absolute inset-0 z-0 ml-[64px] overflow-y-auto pt-[10px] sm:ml-[72px] lg:ml-[250px]">
-        <div className="mx-auto w-full max-w-[900px] px-8 pb-12 pt-[105px]">
+        <div className="mx-auto w-full max-w-[1050px] px-5 pb-12 pt-[105px]">
           <button
             type="button"
             onClick={openModal}

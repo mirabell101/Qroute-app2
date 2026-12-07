@@ -17,6 +17,7 @@ import {
 import { AccountProfileProvider } from "./components/account/AccountProfileProvider";
 import { SavedItemsProvider } from "./components/saved/SavedItemsContext";
 import { RecentSearchesProvider } from "./components/recent-searches/RecentSearchesContext";
+import { NotificationProvider } from "./components/notifications/NotificationContext";
 // ============================================================
 // VISITOR PAGES
 // ============================================================
@@ -37,6 +38,7 @@ import PhotoGalleryPage from "./pages/PhotoGalleryPage";
 // AUTHENTICATION PAGES
 // ============================================================
 import AuthCallback from "./pages/auth/callback";
+import AuthScreen from "./components/auth/AuthScreen";
 // ============================================================
 // REGISTERED-USER PAGES
 // ============================================================
@@ -47,6 +49,7 @@ import Community from "./pages/registered-user/community/community";
 import PointsBadges from "./pages/registered-user/points-badges/points-badges";
 import Saved from "./pages/registered-user/saved/saved";
 import RecentSearches from "./pages/registered-user/recent-searches/recent-searches";
+import UserNotifications from "./pages/registered-user/notifications/notifications";
 import DisplayNameGAuth from "./pages/registered-user/display-name-gauth";
 // ============================================================
 // ADMIN PAGES
@@ -208,11 +211,7 @@ function hasOAuthCallbackPayload(): boolean {
 // SHARED UI
 // ============================================================
 function LoadingScreen() {
-    return (<div className="grid min-h-screen place-items-center">
-      <p role="status" className="text-sm text-gray-500">
-        Loading...
-      </p>
-    </div>);
+    return <AuthScreen title="Loading…" message="Just a moment while we get things ready." />;
 }
 function DisplayNameVerificationError({ onRetry, }: {
     onRetry: () => void;
@@ -746,6 +745,7 @@ function App() {
      * by each provider.
      */
     return (<AccountProfileProvider userId={currentUserId} sessionGeneration={currentSessionGeneration}>
+      <NotificationProvider>
       <RecentSearchesProvider userId={currentUserId}>
         <SavedItemsProvider userId={currentUserId} sessionGeneration={currentSessionGeneration}>
           <Routes>
@@ -764,6 +764,7 @@ function App() {
             REGISTERED-USER ROUTES
         ================================================== */}
             <Route path="/home" element={googleOAuthSessionPendingVerification ? (<LoadingScreen />) : homeRouteMode === "loading" ? (<LoadingScreen />) : homeRouteMode === "visitor" ? (<Landing currentUserId={currentUserId} onLogout={handleLogout}/>) : !authenticatedIdentity ? (<Navigate to="/login" replace/>) : !currentUserRole ? (roleLoading ? (<LoadingScreen />) : (<RoleVerificationError />)) : currentUserHomeRedirectPath ? (<Navigate to={currentUserHomeRedirectPath} replace/>) : (protectedPage((userId) => (<Home currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>)))}/>
+            <Route path="/notifications" element={protectedPage((userId) => (<UserNotifications currentUserId={userId} isAdmin={currentUserRole === "admin"}/>))}/>
             <Route path="/saved" element={protectedPage((userId) => (<Saved currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
             <Route path="/recents" element={googleOAuthSessionPendingVerification || authLoading ? (<LoadingScreen />) : (<RecentSearches key={sessionProviderKey} currentUserId={currentUserId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>)}/>
             <Route path="/contribution" element={protectedPage((userId) => (<Contribution currentUserId={userId} isAdmin={currentUserRole === "admin"} onLogout={handleLogout}/>))}/>
@@ -814,6 +815,7 @@ function App() {
           </Routes>
         </SavedItemsProvider>
       </RecentSearchesProvider>
+      </NotificationProvider>
     </AccountProfileProvider>);
 }
 export default App;

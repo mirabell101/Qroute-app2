@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
-  Bell,
   EyeOff,
   Flag,
   ImagePlus,
@@ -171,6 +170,7 @@ export default function Community({
     urls: Record<string, CommunityAuthorPhotoUrls>;
   }>({ userId: null, urls: {} });
   const [votes, setVotes] = useState<Record<string, CommunityVoteType>>({});
+  const [voteAnimationTokens, setVoteAnimationTokens] = useState<Record<string, { like: number; dislike: number }>>({});
   const [votesUserId, setVotesUserId] = useState<string | null>(null);
   const [communityAccessUserId, setCommunityAccessUserId] = useState<string | null>(null);
   const [hasCommunityRole, setHasCommunityRole] = useState(false);
@@ -1017,8 +1017,6 @@ export default function Community({
       <div className="ml-[64px] min-h-screen sm:ml-[72px] lg:ml-[250px]">
         <PageHeader title="QRoute Community" description="Share commute questions and local experiences." className="fixed left-[64px] right-0 top-0 z-[1500] min-h-[104px] min-w-0 sm:left-[72px] lg:left-[250px]">
           <div className="relative flex items-center gap-3">
-  <Bell size={19} className="text-gray-500" />
-
   <ProfileDropdown
     currentUserId={currentUserId}
     onLogout={async () => {
@@ -1153,8 +1151,8 @@ export default function Community({
                       </div>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
-                      <button type="button" onClick={() => void reactToPost(post, "upvote")} aria-pressed={currentUserId === votesUserId && votes[post.id] === "upvote"} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "upvote" ? "bg-green-50 text-green-700" : "text-gray-600 hover:bg-gray-100"}`}><ThumbsUp size={16} />{post.upvotes}</button>
-                      <button type="button" onClick={() => void reactToPost(post, "downvote")} aria-pressed={currentUserId === votesUserId && votes[post.id] === "downvote"} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "downvote" ? "bg-red-50 text-red-700" : "text-gray-600 hover:bg-gray-100"}`}><ThumbsDown size={16} />{post.downvotes}</button>
+                      <button type="button" onClick={() => { setVoteAnimationTokens((previous) => ({ ...previous, [post.id]: { like: (previous[post.id]?.like ?? 0) + 1, dislike: previous[post.id]?.dislike ?? 0 } })); void reactToPost(post, "upvote"); }} aria-pressed={currentUserId === votesUserId && votes[post.id] === "upvote"} className={`community-reaction community-reaction-like inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "upvote" ? "bg-green-50 text-green-700" : "text-gray-600 hover:bg-gray-100"}`}><span key={`like-${post.id}-${voteAnimationTokens[post.id]?.like ?? 0}`} className={`community-reaction-icon ${(voteAnimationTokens[post.id]?.like ?? 0) > 0 ? "community-reaction-animate-like" : ""}`}><ThumbsUp size={16} /></span>{post.upvotes}</button>
+                      <button type="button" onClick={() => { setVoteAnimationTokens((previous) => ({ ...previous, [post.id]: { like: previous[post.id]?.like ?? 0, dislike: (previous[post.id]?.dislike ?? 0) + 1 } })); void reactToPost(post, "downvote"); }} aria-pressed={currentUserId === votesUserId && votes[post.id] === "downvote"} className={`community-reaction community-reaction-dislike inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "downvote" ? "bg-red-50 text-red-700" : "text-gray-600 hover:bg-gray-100"}`}><span key={`dislike-${post.id}-${voteAnimationTokens[post.id]?.dislike ?? 0}`} className={`community-reaction-icon ${(voteAnimationTokens[post.id]?.dislike ?? 0) > 0 ? "community-reaction-animate-dislike" : ""}`}><ThumbsDown size={16} /></span>{post.downvotes}</button>
                       <button type="button" onClick={() => void toggleComments(post.id)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm text-gray-600 hover:bg-gray-100"><MessageSquare size={16} />{post.comment_count} Comments</button>
                       {isCommunityUser && (
                         <>

@@ -4,6 +4,7 @@ import type { Session, User } from "@supabase/supabase-js";
 import { parseAuthCallbackUrl, readAuthCallbackTokens, } from "@/lib/authCallback";
 import { completeGoogleSignIn } from "@/lib/authSession";
 import { supabase } from "@/lib/supabase";
+import AuthScreen from "@/components/auth/AuthScreen";
 import {
     getGoogleOAuthPopupFlowStatus,
     publishGoogleOAuthPopupResult,
@@ -566,57 +567,32 @@ function AuthCallback({ authLoading, currentUserId, onComplete, }: AuthCallbackP
     // ERROR UI
     // ----------------------------------------------------------
     if (error) {
-        return (<main className="flex min-h-screen items-center justify-center bg-white px-4 py-8">
-
-            <div className="w-full max-w-[420px] rounded-[6px] border border-[#333] px-10 py-9 text-center">
-
-               <h1 className="text-[24px] font-bold text-black">
-
-                  Authentication Error
-
-               </h1>
-
-               <p className="mt-4 text-sm text-red-600" role="alert">
-
-                  {error}
-
-               </p>
-
-               <button type="button" onClick={handleReturnToSignIn} className="mt-6 text-sm font-semibold text-[#6C3FF5] hover:underline">
-
-                  Return to Sign In
-
-               </button>
-
-            </div>
-
-         </main>);
+        return (
+            <AuthScreen variant="error" title="Authentication Error" message={error}>
+                <button
+                    type="button"
+                    onClick={handleReturnToSignIn}
+                    className="mt-6 rounded-full bg-[#12395A] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0e2e49]"
+                >
+                    Return to Sign In
+                </button>
+            </AuthScreen>
+        );
     }
     // ----------------------------------------------------------
     // LOADING UI
     // ----------------------------------------------------------
-    return (<main className="flex min-h-screen items-center justify-center bg-white px-4 py-8">
-
-         <div className="w-full max-w-[420px] rounded-[6px] border border-[#333] px-10 py-9 text-center">
-
-            <h1 className="text-[24px] font-bold text-black">
-
-               Signing you in…
-
-            </h1>
-
-            <p className="mt-4 text-sm text-gray-600">
-
-               {authLoading
-            ? "Checking your authentication session..."
-            : currentUserId
-                ? "Verifying your Google account and permissions..."
-                : "Completing your Google sign-in..."}
-
-            </p>
-
-         </div>
-
-      </main>);
+    return (
+        <AuthScreen
+            title="Signing you in…"
+            message={
+                authLoading
+                    ? "Checking your authentication session..."
+                    : currentUserId
+                        ? "Verifying your Google account and permissions..."
+                        : "Completing your Google sign-in..."
+            }
+        />
+    );
 }
 export default AuthCallback;

@@ -39,7 +39,7 @@ const [logoutError, setLogoutError] = useState<string | null>(null);
   setLogoutError(
     cause instanceof Error
       ? cause.message
-      : "Unable to log out. Please try again."
+      : "Unable to sign out. Please try again."
   );
   setLoggingOut(false);
 }
@@ -57,7 +57,7 @@ onClick={() => {
           title="Profile"
           aria-expanded={showMenu}
           className="
-            flex h-[45px] w-[45px] items-center justify-center
+            flex h-[44px] w-[44px] shrink-0 items-center justify-center
             rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
             transition-all duration-200
             hover:scale-105 hover:bg-gray-100
@@ -74,12 +74,30 @@ onClick={() => {
 
         {showMenu && (
           <div
-            className="
+            className={`
               absolute right-0 top-[58px] z-[4000]
-              w-[170px] rounded-xl border border-gray-100
+              ${currentUserId ? "w-[170px]" : "w-[150px]"} rounded-xl border border-gray-100
               bg-white p-2 shadow-[0_4px_15px_rgba(0,0,0,0.18)]
-            "
+            `}
           >
+            {!currentUserId ? (
+              /* Visitors only get a Sign In button */
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMenu(false);
+                  window.location.href = "/login";
+                }}
+                className="
+                  w-full rounded-lg px-3 py-2 text-left
+                  text-[13px] font-medium text-gray-700
+                  transition-colors hover:bg-gray-100
+                "
+              >
+                Sign In
+              </button>
+            ) : (
+              <>
             <button
               type="button"
               onClick={() => {
@@ -129,13 +147,15 @@ onClick={() => {
 "
             >
             <LogOut size={16} className="text-red-600" />
-              {loggingOut ? "Logging out..." : "Log Out"}
+              {loggingOut ? "Signing out..." : "Sign Out"}
             </button>
             {logoutError && (
   <p role="alert" className="mt-2 px-2 text-xs text-red-600">
     {logoutError}
   </p>
 )}
+              </>
+            )}
           </div>
         )}
       </div>

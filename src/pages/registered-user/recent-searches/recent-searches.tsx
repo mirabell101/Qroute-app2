@@ -1,7 +1,6 @@
 
 import { useState } from "react";
 import {
-  Bell,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -85,15 +84,6 @@ export default function RecentSearches({
         description="Your recently selected routes, stops, and terminals."
       >
         <div className="relative flex shrink-0 items-center justify-end gap-3">
-          <button
-            type="button"
-            title="Notifications"
-            aria-label="Notifications"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-gray-600 transition hover:bg-gray-100"
-          >
-            <Bell size={20} strokeWidth={2} />
-          </button>
-
           <ProfileDropdown
             currentUserId={currentUserId}
             onLogout={onLogout}
@@ -102,22 +92,20 @@ export default function RecentSearches({
       </MapHeader>
 
       {/* MAIN CONTENT */}
-      <main className="min-h-screen pl-[84px] pr-4 pt-[115px] pb-10 sm:pl-[92px] sm:pr-8 lg:pl-[270px]">
-        <div className="mx-auto max-w-5xl">
+      <main className="min-h-screen pl-[64px] pt-[115px] pb-10 sm:pl-[72px] lg:pl-[250px]">
+        <div className="mx-auto max-w-[1050px] px-5">
           <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-2xl font-bold text-gray-900">
-                Your Recent Searches
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                Reopen routes, stops, and terminals you recently selected.
               </p>
 
               <p className="mt-2 text-sm text-gray-500">
                 {currentUserId
-                  ? "Showing up to 25 recent searches. Your search history is kept for 30 days only and saved to your account."
-                  : "Showing up to 25 recent searches. Your search history is kept for 30 days only. Clearing your browser or website data will permanently remove your search history."}
+                  ? ""
+                  : ""}
               </p>
             </div>
 

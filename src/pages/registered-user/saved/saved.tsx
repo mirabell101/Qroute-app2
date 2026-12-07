@@ -1,7 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Bell,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -469,15 +468,6 @@ export default function Saved({
       >
         <div className="flex shrink-0 items-center justify-end gap-3">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              title="Notifications"
-              aria-label="Notifications"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-gray-600 transition hover:bg-gray-100"
-            >
-              <Bell size={20} strokeWidth={2} />
-            </button>
-
             <ProfileDropdown
               currentUserId={currentUserId}
               onLogout={onLogout}
@@ -488,15 +478,11 @@ export default function Saved({
 
       {/* MAIN CONTENT */}
 
-      <main className="min-h-screen pl-[84px] pr-4 pt-[115px] pb-10 sm:pl-[92px] sm:pr-8 lg:pl-[270px]">
-        <div className="mx-auto max-w-5xl">
+      <main className="min-h-screen pl-[64px] pt-[115px] pb-10 sm:pl-[72px] lg:pl-[250px]">
+        <div className="mx-auto max-w-[1050px] px-5">
           <div className="mb-6">
-            <h2 className="text-2xl font-bold text-gray-900">
-              Your Saved Items
-            </h2>
 
             <p className="mt-1 text-sm text-gray-500">
-              Manage the routes, journeys, stops, and terminals you have bookmarked.
             </p>
           </div>
 

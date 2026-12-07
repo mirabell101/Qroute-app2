@@ -6,6 +6,8 @@ export interface SidebarHeaderProps {
   onLogoClick: () => void;
   logoTitle?: string;
   compactOnMobile?: boolean;
+  /** Small caption under the logo (e.g. ADMINISTRATION). */
+  subtitle?: string;
 }
 
 export default function SidebarHeader({
@@ -13,6 +15,7 @@ export default function SidebarHeader({
   onLogoClick,
   logoTitle = "QRoute home",
   compactOnMobile = false,
+  subtitle,
 }: SidebarHeaderProps) {
   return (
     <div className="border-b border-white/10 px-2 pb-5 pt-5 lg:px-5 lg:pb-8 lg:pb-20">
@@ -31,6 +34,7 @@ export default function SidebarHeader({
       <p className={`mt-3 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 ${
         compactOnMobile ? "hidden lg:block" : "block"
       }`}>
+        {subtitle}
       </p>
     </div>
   );

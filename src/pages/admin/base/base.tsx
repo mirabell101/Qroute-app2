@@ -52,6 +52,7 @@ export default function Base({
       <AppSidebar
         currentUserId={currentUserId}
         isAdmin
+        activeItem="Home"
         logoTitle="Refresh"
         onLogoClick={refreshPage}
       />

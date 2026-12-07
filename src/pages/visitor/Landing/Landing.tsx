@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import {
-  Bell,
-} from "lucide-react";
+import NotificationBell from "@/components/notifications/NotificationBell";
+import SignInPrompt from "@/components/notifications/SignInPrompt";
 
 import {
   TransitMapCanvas,
@@ -143,16 +142,17 @@ map.handleSavedItemSelect(savedSelection);
       {/* SHARED SIDEBAR */}
       <AppSidebar
         currentUserId={currentUserId}
+        activeItem="Home"
         logoTitle="Refresh"
         onLogoClick={refreshPage}
         onRequireLogin={() => setShowLoginPrompt(true)}
       />
 
       {/* INDEPENDENT HOME HEADER */}
-<header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center gap-2 px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
+<header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[88px] w-auto items-center gap-2 px-2 py-4 sm:min-h-[104px] shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
   <TransitMapSearch
           map={map}
-          className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
+          className="relative h-[44px] min-w-[96px] max-w-[420px] flex-1 sm:h-[50px] sm:min-w-[220px]"
         />
 
   <VehicleFilterBar
@@ -163,26 +163,9 @@ map.handleSavedItemSelect(savedSelection);
     disabled={map.transportTypesLoading}
   />
 
-  <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-3">
+  <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-2 sm:gap-3">
   {/* NOTIFICATION */}
-  <button
-    type="button"
-    onClick={() => handleClick("Notifications")}
-    title="Notifications"
-    className="
-      group flex h-[45px] w-[45px] items-center justify-center
-      rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-      transition-all duration-200
-      hover:scale-105 hover:bg-gray-100
-      hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
-    "
-  >
-    <Bell
-      size={20}
-      strokeWidth={2}
-      className="transition-transform duration-200 group-hover:rotate-6"
-    />
-  </button>
+  <NotificationBell currentUserId={currentUserId} />
 
   {/* PROFILE */}
   <button
@@ -192,7 +175,7 @@ map.handleSavedItemSelect(savedSelection);
     aria-label="Open profile menu"
     aria-expanded={showProfileMenu}
     className="
-      group flex h-[45px] w-[45px] items-center justify-center
+      group flex h-[44px] w-[44px] shrink-0 items-center justify-center
       rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
       transition-all duration-200
       hover:scale-105 hover:bg-gray-100
@@ -265,53 +248,13 @@ map.handleSavedItemSelect(savedSelection);
 
       {/* VISITOR SIGN-IN PROMPT */}
       {showLoginPrompt && (
-        <div className="
-          fixed inset-0 z-[5000] flex items-center
-          justify-center bg-black/30
-        ">
-          <div className="
-            w-[320px] rounded-xl bg-white p-6
-            text-center shadow-[0_4px_20px_rgba(0,0,0,0.2)]
-          ">
-            <h2 className="text-[18px] font-semibold text-gray-900">
-              Sign in to access this
-            </h2>
-
-            <p className="mt-2 text-[12px] leading-relaxed text-gray-600">
-              Please log in or sign in to your QRoute account to access this
-              feature.
-            </p>
-
-            <div className="mt-5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowLoginPrompt(false)}
-                className="
-                  h-9 flex-1 rounded-[6px] border border-gray-300
-                  bg-white text-[11px] font-medium text-gray-700
-                  hover:bg-gray-50
-                "
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowLoginPrompt(false);
-                  window.location.href = "/login";
-                }}
-                className="
-                  h-9 flex-1 rounded-[6px] bg-[#6355F5]
-                  text-[11px] font-medium text-white
-                  hover:bg-[#5547E8]
-                "
-              >
-                Sign In
-              </button>
-            </div>
-          </div>
-        </div>
+        <SignInPrompt
+          onCancel={() => setShowLoginPrompt(false)}
+          onSignIn={() => {
+            setShowLoginPrompt(false);
+            navigate("/login");
+          }}
+        />
       )}
     </main>
   );

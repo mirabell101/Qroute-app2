@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import { RouteManagementMap } from "@/components/map/RouteManagementMap";
@@ -16,9 +15,10 @@ import {
 } from "@/lib/adminApi";
 import { getTransitCatalog, getTransportOptions, pointKey } from "@/lib/contributions";
 import type { ExistingPoint, TransportVariantOption } from "@/lib/contributions";
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import AdminSidebar from "@/components/admin/AdminSidebar";
 import {
   Route as RouteIcon,
+  Search,
   Users,
   Search,
   UserRound,
@@ -37,9 +37,10 @@ import {
   GitBranch,
   MapPin,
   RotateCcw,
+  CheckCircle2,
 } from "lucide-react";
 
-import { navigationItems, ROUTES_PER_PAGE, STATUSES, TABS } from "@/components/route-management/constants";
+import { ROUTES_PER_PAGE, STATUSES, TABS } from "@/components/route-management/constants";
 import {
   createEditorState,
   editorMapPoints,
@@ -699,131 +700,17 @@ export default function RouteManagement() {
   return (
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
       {/* SIDEBAR */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col bg-[#102E4D] text-white md:flex">
-        <div className="flex h-[105px] items-center border-b border-white/10 px-7">
-          <button
-            type="button"
-            onClick={() => navigate("/admin/dashboard")}
-            className="text-left"
-            aria-label="QRoute dashboard"
-          >
-            <img
-              src={qrouteWhiteLogo}
-              alt="QRoute Logo"
-              className="h-auto w-[150px] object-contain"
-            />
 
-            <p className="mt-0.5 text-xs tracking-wide text-blue-200">
-              ADMINISTRATION
-            </p>
-          </button>
-        </div>
-
-        <div className="px-5 pt-8">
-          <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
-            Main Menu
-          </p>
-
-          <nav className="space-y-1.5">
-            {navigationItems
-              .filter(
-                (item) => isAdmin || item.label === "Route Management",
-              )
-              .map((item) => {
-                const Icon = item.icon;
-                const active = item.label === "Route Management";
-                const destination = getAdminNavigationDestination(item.label);
-
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    disabled={!destination}
-                    title={
-                      destination
-                        ? undefined
-                        : `${item.label} is unavailable in the current system.`
-                    }
-                    onClick={() => destination && navigate(destination)}
-                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
-                      active
-                        ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
-                        : destination
-                          ? "text-slate-200 hover:bg-white/10 hover:text-white"
-                          : "cursor-not-allowed text-slate-400"
-                    }`}
-                  >
-                    <Icon size={19} strokeWidth={1.8} />
-                    <span>{item.label}</span>
-
-                    {!destination && (
-                      <span className="ml-auto text-[10px]">
-                        Unavailable
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-          </nav>
-        </div>
-
-        {/* SIDEBAR FOOTER */}
-        <div className="mt-auto p-5">
-          <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-200 text-[#102E4D]">
-                <Users size={20} />
-              </div>
-
-              <div>
-                <p className="text-sm font-semibold">Route Management</p>
-                <p className="text-xs text-slate-300">
-                  {isAdmin ? "Administrator" : "Moderation workspace"}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const destination = getAdminNavigationDestination(
-                "Switch to User Mode",
-              );
-
-              if (destination) {
-                navigate(destination);
-              }
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
-          >
-            <UserRound size={17} />
-            Switch to User Mode
-          </button>
-
-          {logoutError && (
-            <p
-              role="alert"
-              className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-            >
-              {logoutError}
-            </p>
-          )}
-
-          <button
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => void handleLogout()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <LogOut size={17} />
-            {isLoggingOut ? "Signing Out..." : "Sign Out"}
-          </button>
-        </div>
-      </aside>
+      <AdminSidebar
+        activeLabel="Route Management"
+        onLogout={() => void handleLogout()}
+        isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
+      />
 
       {/* MAIN CONTENT */}
-      <main className="min-h-screen md:ml-[250px]">
+
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         {/* HEADER */}
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div>
@@ -862,14 +749,7 @@ export default function RouteManagement() {
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           {/* PAGE TITLE AND SUMMARY */}
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">
-                Transit Records
-              </h3>
-              <p className="mt-2 text-sm text-slate-500">
-                Review submissions, moderate records, and manage transport types.
-              </p>
-            </div>
+  
 
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
