@@ -79,6 +79,22 @@ function parseNullableId(
   return value;
 }
 
+function parseAdminReportStatus(
+  value: unknown,
+): AdminReportRecord["status"] {
+  if (
+    value === "Pending" ||
+    value === "Reviewed" ||
+    value === "Dismissed"
+  ) {
+    return value;
+  }
+
+  throw new Error(
+    "Admin reports returned an invalid report status.",
+  );
+}
+
 export async function getAdminReports(
   client: SupabaseClient,
   adminClient: SupabaseClient,
@@ -108,7 +124,8 @@ export async function getAdminReports(
       );
     }
 
-    const targetType = rawRow.target_type;
+  const targetType = rawRow.target_type;
+  const status = parseAdminReportStatus(rawRow.status);
 
     let type: AdminReportRecord["type"];
     let normalizedTargetType: AdminReportTargetType;
@@ -137,11 +154,6 @@ export async function getAdminReports(
       typeof rawRow.reported_user_name !== "string" ||
       typeof rawRow.reported_content !== "string" ||
       typeof rawRow.reason !== "string" ||
-      (
-        rawRow.status !== "Pending" &&
-        rawRow.status !== "Reviewed" &&
-        rawRow.status !== "Dismissed"
-      ) ||
       typeof rawRow.created_at !== "string" ||
       !isNullableDatabaseString(rawRow.description)
     ) {
@@ -184,7 +196,7 @@ export async function getAdminReports(
           year: "numeric",
         },
       ),
-      status: rawRow.status,
+      status,
       description: rawRow.description ?? "",
     };
   });
