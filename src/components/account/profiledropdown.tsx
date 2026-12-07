@@ -39,7 +39,7 @@ const [logoutError, setLogoutError] = useState<string | null>(null);
   setLogoutError(
     cause instanceof Error
       ? cause.message
-      : "Unable to log out. Please try again."
+      : "Unable to sign out. Please try again."
   );
   setLoggingOut(false);
 }
@@ -129,7 +129,7 @@ onClick={() => {
 "
             >
             <LogOut size={16} className="text-red-600" />
-              {loggingOut ? "Logging out..." : "Log Out"}
+              {loggingOut ? "Signing out..." : "Sign Out"}
             </button>
             {logoutError && (
   <p role="alert" className="mt-2 px-2 text-xs text-red-600">
