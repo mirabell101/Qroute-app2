@@ -655,15 +655,15 @@ function Login() {
     // ==========================================================
     // UI
     // ==========================================================
-    return (<main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-white px-4">
+    return (<main className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden bg-white px-4 py-6">
 
          {/* TOP-LEFT LOGO */}
 
-         <img src={qrouteLogo} alt="Qroute" className="absolute left-15 top-10 h-auto w-[160px] object-contain"/>
+         <img src={qrouteLogo} alt="Qroute" className="absolute left-15 top-10 hidden h-auto w-[160px] object-contain lg:block"/>
 
          {/* LOGIN CARD */}
 
-         <div className="w-full max-w-[450px] rounded-[6px] border border-[#e1e1e1] bg-white px-10 py-7 shadow-[0_1px_6px_rgba(0,0,0,0.08)]">
+         <div className="w-full max-w-[450px] rounded-[6px] border border-[#e1e1e1] bg-white px-5 py-7 sm:px-10 shadow-[0_1px_6px_rgba(0,0,0,0.08)]">
 
             {/* HEADER */}
 

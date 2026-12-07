@@ -353,7 +353,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
       <div className="mx-auto max-w-[1050px]">
 
 {/* TOP NAVIGATION */}
-<div className="fixed left-[80px] top-[64px] z-20">
+<div className="mb-2 lg:fixed lg:left-[80px] lg:top-[64px] lg:z-20 lg:mb-0">
   <button
     type="button"
     onClick={() => {
@@ -367,7 +367,7 @@ className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medi
 </div>
 
         {/* PAGE INTRODUCTION */}
-        <div className="mt-12 mb-7">
+        <div className="mt-2 mb-7 lg:mt-12">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#6355F5]">
             Account Settings
           </p>
