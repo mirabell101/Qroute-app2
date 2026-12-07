@@ -3,14 +3,17 @@ import {
   Clock,
   Home as HomeIcon,
   LogIn,
+  LogOut,
   MapPin,
   MessageSquare,
   Settings,
 } from "lucide-react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import qrouteQIcon from "@/assets/qroute-q-icon.png";
+import { logoutCurrentDevice } from "@/lib/authLogout";
 
 import Sidebar from "./Sidebar";
 import type { SidebarNavigationItem } from "./SidebarNav";
@@ -91,6 +94,54 @@ export default function AppSidebar({
 
   const homePath = getHomePath(currentUserId, isAdmin);
 
+  // Sign out (same behaviour as the admin sidebar)
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+    setLogoutError(null);
+
+    try {
+      await logoutCurrentDevice();
+      navigate("/login", { replace: true });
+    } catch (error: unknown) {
+      setLogoutError(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign out. Please try again.",
+      );
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
+  const signOutButton = (
+    <>
+      <button
+        type="button"
+        disabled={isLoggingOut}
+        onClick={() => void handleLogout()}
+        aria-label="Sign Out"
+        title="Sign Out"
+        className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-2 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60 lg:px-4"
+      >
+        <LogOut size={17} />
+        <span className="hidden lg:inline">
+          {isLoggingOut ? "Signing Out..." : "Sign Out"}
+        </span>
+      </button>
+
+      {logoutError && (
+        <p role="alert" className="mt-2 text-center text-xs text-red-300">
+          {logoutError}
+        </p>
+      )}
+    </>
+  );
+
   // Home is first for everyone: visitors, registered users and admins.
   const items: AppSidebarItem[] = [
     { label: "Home", icon: HomeIcon, path: homePath },
@@ -114,7 +165,7 @@ export default function AppSidebar({
     navigate(item.path);
   };
 
-  const footer = !currentUserId ? (
+  const footerTop = !currentUserId ? (
     <button
       type="button"
       onClick={() => {
@@ -161,6 +212,16 @@ export default function AppSidebar({
       <span className="hidden text-[13px] lg:inline">Manage Site</span>
     </button>
   ) : undefined;
+
+  // Visitors only see Sign In. Signed-in users also get Sign Out.
+  const footer = !currentUserId ? (
+    footerTop
+  ) : (
+    <>
+      {footerTop}
+      {signOutButton}
+    </>
+  );
 
   return (
     <Sidebar
