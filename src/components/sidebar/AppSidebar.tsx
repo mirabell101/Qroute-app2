@@ -185,13 +185,7 @@ export default function AppSidebar({
       onClick={() => navigate("/admin/dashboard")}
       title="Manage Site"
       aria-label="Manage Site"
-      className="
-        group mx-auto flex h-[40px] w-full
-        items-center justify-center gap-2 rounded-xl px-1
-        bg-[#d9dee3] font-semibold text-[#0f2a47] lg:w-[160px]
-        transition-all duration-200
-        hover:-translate-y-0.5 hover:bg-white
-      "
+      className="group flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-2 py-3 text-sm font-medium transition hover:bg-white/10 lg:px-4"
     >
       <Settings
         size={16}
@@ -199,7 +193,7 @@ export default function AppSidebar({
         aria-hidden="true"
         className="shrink-0 transition-transform duration-200 group-hover:rotate-45"
       />
-      <span className="hidden text-[13px] lg:inline">Manage Site</span>
+      <span className="hidden lg:inline">Manage Site</span>
     </button>
   ) : undefined;
 
