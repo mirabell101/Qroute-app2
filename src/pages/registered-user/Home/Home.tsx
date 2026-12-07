@@ -148,20 +148,7 @@ export default function Home({
 
         {/* NOTIFICATION + PROFILE */}
         <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => handleNavigation("Notifications")}
-            title="Notifications"
-            className="
-              group flex h-[44px] w-[44px] shrink-0 items-center justify-center
-              rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              transition-all duration-200
-              hover:scale-105 hover:bg-gray-100
-              hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
-            "
-          >
-            <Bell size={18} strokeWidth={2} />
-          </button>
+          <NotificationBell currentUserId={currentUserId} />
 
           <ProfileDropdown
             currentUserId={currentUserId}
