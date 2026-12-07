@@ -58,12 +58,12 @@ export default function Base({
       />
 
       {/* INDEPENDENT HEADER (same look as the user Home page) */}
-      <header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[104px] w-auto items-center gap-2 border-b px-3 py-4 shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
+      <header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[88px] w-auto items-center gap-2 px-2 py-4 sm:min-h-[104px] shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
 
         {/* SEARCH */}
         <TransitMapSearch
           map={map}
-          className="relative h-[50px] min-w-[160px] max-w-[420px] flex-1 sm:min-w-[220px]"
+          className="relative h-[44px] min-w-[96px] max-w-[420px] flex-1 sm:h-[50px] sm:min-w-[220px]"
         />
 
         {/* VEHICLE FILTERS */}
@@ -76,11 +76,11 @@ export default function Base({
         />
 
         {/* ADMIN NOTIFICATION + PROFILE */}
-        <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-3">
+        <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-2 sm:gap-3">
           <AdminNotificationBell
             adminUserId={currentUserId}
             className="
-              group relative flex h-[45px] w-[45px] items-center justify-center
+              group relative flex h-[44px] w-[44px] shrink-0 items-center justify-center
               rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
               transition-all duration-200
               hover:scale-105 hover:bg-gray-100
