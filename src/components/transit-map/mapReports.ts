@@ -80,6 +80,28 @@ export type MapReportSubmissionResult = {
   submittedAt: string | null;
 };
 
+export type MapReportSubmissionErrorCode =
+  | "duplicate_pending"
+  | "conflict"
+  | "not_authorized"
+  | "target_unavailable"
+  | "invalid_request"
+  | "rate_limited"
+  | "network"
+  | "temporarily_unavailable"
+  | "unknown";
+
+/** A safe, user-facing error from the map-report submission flow. */
+export class MapReportSubmissionError extends Error {
+  readonly code: MapReportSubmissionErrorCode;
+
+  constructor(code: MapReportSubmissionErrorCode, message: string) {
+    super(message);
+    this.name = "MapReportSubmissionError";
+    this.code = code;
+  }
+}
+
 type SubmitMapReportRpcArgs = {
   p_terminal_id: number | null;
   p_stop_id: number | null;
@@ -89,9 +111,17 @@ type SubmitMapReportRpcArgs = {
   p_description: string | null;
 };
 
+type SubmitMapReportRpcError = {
+  code?: string;
+  message?: string;
+  details?: string | null;
+  hint?: string | null;
+  status?: number;
+};
+
 type SubmitMapReportRpcResponse = {
   data: unknown;
-  error: { message: string } | null;
+  error: SubmitMapReportRpcError | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,8 +130,110 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function requirePositiveSafeInteger(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`${label} is invalid.`);
+    throw new MapReportSubmissionError(
+      "invalid_request",
+      `${label} is invalid. Please refresh the map and try again.`,
+    );
   }
+}
+
+function getPendingDuplicateTarget(
+  error: SubmitMapReportRpcError,
+): MapReportTargetType | null {
+  const searchableText = [error.message, error.details]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ");
+
+  const constraintName = searchableText.match(
+    /(?:unique\s+)?constraint\s+"([^"]+)"/i,
+  )?.[1];
+
+  if (!constraintName) {
+    return null;
+  }
+
+  const match = constraintName.match(
+    /^map_reports_one_pending_per_reporter_(terminal|stop|route)_idx$/i,
+  );
+
+  if (!match?.[1]) {
+    return null;
+  }
+
+  const targetType = match[1].toLowerCase();
+  return targetType === "terminal" || targetType === "stop" || targetType === "route"
+    ? targetType
+    : null;
+}
+
+/**
+ * Convert Postgres/PostgREST failures into stable messages for the UI.
+ * Raw database messages, details, and hints are deliberately never returned
+ * to the user because they can expose schema and implementation details.
+ */
+function toUserFacingSubmissionError(
+  error: SubmitMapReportRpcError,
+): MapReportSubmissionError {
+  const code = typeof error.code === "string" ? error.code.toUpperCase() : "";
+  const status = typeof error.status === "number" ? error.status : null;
+
+  const duplicateTarget = getPendingDuplicateTarget(error);
+  if (
+    duplicateTarget &&
+    (code === "23505" || status === 409)
+  ) {
+    return new MapReportSubmissionError(
+      "duplicate_pending",
+      `You already have a pending report for this ${duplicateTarget}. You can check its status in My Map Reports. You may submit another report after the existing one has been reviewed or dismissed.`,
+    );
+  }
+
+  if (code === "23505" || status === 409) {
+    return new MapReportSubmissionError(
+      "conflict",
+      "This report conflicts with an existing submission. Please check My Map Reports before trying again.",
+    );
+  }
+
+  if (code === "42501" || status === 401 || status === 403) {
+    return new MapReportSubmissionError(
+      "not_authorized",
+      "Your session may have expired, or your account cannot submit map reports. Sign in again and try once more.",
+    );
+  }
+
+  if (code === "P0002") {
+    return new MapReportSubmissionError(
+      "target_unavailable",
+      "This map item is no longer available for reporting. Refresh the map and try again.",
+    );
+  }
+
+  if (code === "22023") {
+    return new MapReportSubmissionError(
+      "invalid_request",
+      "Some report details are invalid. Review the selected reason and description, then try again.",
+    );
+  }
+
+  if (status === 429) {
+    return new MapReportSubmissionError(
+      "rate_limited",
+      "You've reached the recent report submission limit. Please try again later.",
+    );
+  }
+
+  if (status !== null && status >= 500) {
+    return new MapReportSubmissionError(
+      "temporarily_unavailable",
+      "The report service is temporarily unavailable. Please try again later.",
+    );
+  }
+
+  return new MapReportSubmissionError(
+    "unknown",
+    "We couldn't submit your report right now. Please try again. If the problem continues, check My Map Reports before submitting again.",
+  );
 }
 
 /**
@@ -116,11 +248,17 @@ export async function submitMapReport(
 
   const description = input.description?.trim() ?? "";
   if (description.length > 2000) {
-    throw new Error("The description must not exceed 2,000 characters.");
+    throw new MapReportSubmissionError(
+      "invalid_request",
+      "The description must not exceed 2,000 characters.",
+    );
   }
 
   if (input.reason === "other" && description.length === 0) {
-    throw new Error("Please describe the issue when selecting Other.");
+    throw new MapReportSubmissionError(
+      "invalid_request",
+      "Please describe the issue when selecting Other.",
+    );
   }
 
   let contextRouteId: number | null = null;
@@ -143,32 +281,41 @@ export async function submitMapReport(
     p_description: description.length > 0 ? description : null,
   };
 
-  // The generated Supabase Database type may not yet include this deployed
-  // RPC. Keep the narrow cast, but bind rpc to the original client: the
-  // Supabase RPC implementation reads client state (including `rest`) from
-  // its `this` context. Calling a detached rpc function loses that context.
+  // Bind rpc to the original client. Supabase reads internal client state
+  // through its receiver, so a detached method call loses its `this` context.
   const callRpc = supabase.rpc.bind(supabase) as unknown as (
     functionName: "submit_map_report",
     rpcArgs: SubmitMapReportRpcArgs,
   ) => PromiseLike<SubmitMapReportRpcResponse>;
 
-  const { data, error } = await callRpc("submit_map_report", args);
+  let response: SubmitMapReportRpcResponse;
+  try {
+    response = await callRpc("submit_map_report", args);
+  } catch {
+    throw new MapReportSubmissionError(
+      "network",
+      "We couldn't connect to the report service. Check your internet connection and try again.",
+    );
+  }
 
+  const { data, error } = response;
   if (error) {
-    throw new Error(error.message || "Unable to submit this map report.");
+    throw toUserFacingSubmissionError(error);
   }
 
   const row = Array.isArray(data) ? data[0] : data;
   if (!isRecord(row)) {
-    throw new Error(
-      "The report response could not be read. Please check your submitted reports before trying again.",
+    throw new MapReportSubmissionError(
+      "unknown",
+      "We couldn't verify the report submission. Please check My Map Reports before trying again.",
     );
   }
 
   const reportId = Number(row.report_id);
   if (!Number.isSafeInteger(reportId) || reportId <= 0) {
-    throw new Error(
-      "The report may have been submitted, but its reference number was not returned. Please check your submitted reports before trying again.",
+    throw new MapReportSubmissionError(
+      "unknown",
+      "We couldn't verify the report reference. Please check My Map Reports before trying again.",
     );
   }
 

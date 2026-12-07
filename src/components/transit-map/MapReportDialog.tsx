@@ -1,9 +1,11 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Flag, X } from "lucide-react";
 
 import {
   MAP_REPORT_REASON_OPTIONS,
+  MapReportSubmissionError,
   submitMapReport,
 } from "./mapReports";
 import type {
@@ -45,7 +47,7 @@ export function MapReportDialog({
   const [reason, setReason] = useState<MapReportReason | "">("");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<MapReportSubmissionError | null>(null);
   const [result, setResult] =
     useState<MapReportSubmissionResult | null>(null);
 
@@ -71,10 +73,17 @@ export function MapReportDialog({
 
       setResult(submission);
     } catch (cause: unknown) {
+      // Keep the raw failure available to developers without exposing database
+      // messages, constraint names, SQL details, or server hints in the UI.
+      console.error("[MapReportDialog] Map report submission failed:", cause);
+
       setError(
-        cause instanceof Error
-          ? cause.message
-          : "Unable to submit this map report.",
+        cause instanceof MapReportSubmissionError
+          ? cause
+          : new MapReportSubmissionError(
+              "unknown",
+              "We couldn't submit your report right now. Please try again. If the problem continues, check My Map Reports before submitting again.",
+            ),
       );
     } finally {
       setSubmitting(false);
@@ -135,14 +144,20 @@ export function MapReportDialog({
             <p className="mt-2 text-sm text-gray-700">
               Report ID: <strong>#{result.reportId}</strong>
             </p>
-            <div className="mt-5 flex justify-end">
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-[#0f2a47] px-4 py-2 text-sm font-semibold text-white hover:bg-[#183b60]"
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 Done
               </button>
+              <Link
+                to="/my-reports"
+                className="rounded-lg bg-[#0f2a47] px-4 py-2 text-center text-sm font-semibold text-white hover:bg-[#183b60]"
+              >
+                View My Reports
+              </Link>
             </div>
           </div>
         ) : (
@@ -199,9 +214,21 @@ export function MapReportDialog({
             </p>
 
             {error && (
-              <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-                {error}
-              </p>
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+              >
+                <p>{error.message}</p>
+                {error.code === "duplicate_pending" && (
+                  <Link
+                    to="/my-reports"
+                    className="mt-2 inline-block font-semibold text-[#0f2a47] underline underline-offset-2 hover:text-[#183b60]"
+                  >
+                    View My Reports
+                  </Link>
+                )}
+              </div>
             )}
 
             <div className="mt-5 flex justify-end gap-2">
