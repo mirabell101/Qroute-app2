@@ -352,22 +352,8 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
     <main className="min-h-screen bg-[#F5F8FC] px-4 py-6 sm:px-8 lg:px-12">
       <div className="mx-auto max-w-[1050px]">
 
-{/* TOP NAVIGATION */}
-<div className="mb-2 lg:fixed lg:left-[80px] lg:top-[64px] lg:z-20 lg:mb-0">
-  <button
-    type="button"
-    onClick={() => {
-      window.location.href = "/home";
-    }}
-className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
-  >
-    <ArrowLeft size={18} />
-    Back to Home
-  </button>
-</div>
-
-        {/* PAGE INTRODUCTION */}
-        <div className="mt-2 mb-7 lg:mt-12">
+{/* PAGE INTRODUCTION */}
+        <div className="mt-2 mb-7">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#6355F5]">
             Account Settings
           </p>
@@ -648,6 +634,19 @@ className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medi
         <p className="py-8 text-center text-xs text-gray-400">
           QRoute Account Settings
         </p>
+{/* BACK TO HOME (below the content) */}
+        <div className="flex justify-center pb-10">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = "/home";
+            }}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
+          >
+            <ArrowLeft size={18} />
+            Back to Home
+          </button>
+        </div>
       </div>
     </main>
   );

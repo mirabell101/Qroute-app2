@@ -655,7 +655,7 @@ function Login() {
     // ==========================================================
     // UI
     // ==========================================================
-    return (<main className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden bg-white px-4 py-6">
+    return (<main className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden bg-white px-4 py-4 sm:py-6">
 
          {/* TOP-LEFT LOGO */}
 
@@ -663,7 +663,7 @@ function Login() {
 
          {/* LOGIN CARD */}
 
-         <div className="w-full max-w-[450px] rounded-[6px] border border-[#e1e1e1] bg-white px-5 py-7 sm:px-10 shadow-[0_1px_6px_rgba(0,0,0,0.08)]">
+         <div className="mx-auto w-full max-w-[380px] rounded-[6px] border border-[#e1e1e1] bg-white px-4 py-5 shadow-[0_1px_6px_rgba(0,0,0,0.08)] sm:max-w-[450px] sm:px-10 sm:py-7">
 
             {/* HEADER */}
 

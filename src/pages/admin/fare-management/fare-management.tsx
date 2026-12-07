@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
+import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 
 import {
@@ -816,24 +816,14 @@ export default function FareManagement() {
           <div className="flex items-center gap-3 sm:gap-5">
             <AdminNotificationBell adminUserId={userId ?? ""} />
             <div className="hidden h-9 w-px bg-slate-200 sm:block" />
-            <div className="flex items-center gap-2.5">
-              <AccountAvatar
-                account={account}
-                className="h-10 w-10 bg-[#DCE9F7] font-bold text-[#102E4D]"
-                iconSize={20}
-              />
-              <div className="hidden text-left sm:block">
-                <p className="text-sm font-semibold text-slate-800">
-                  {accountName}
-                </p>
-                <p
-                  className="max-w-[180px] truncate text-xs text-slate-500"
-                  title={accountEmail}
-                >
-                  {accountEmail}
-                </p>
-              </div>
-            </div>
+            <AdminProfileMenu
+              account={account}
+              name={accountName}
+              email={accountEmail}
+              onLogout={() => void handleLogout()}
+              isLoggingOut={isLoggingOut}
+              logoutError={logoutError}
+            />
           </div>
         </header>
 

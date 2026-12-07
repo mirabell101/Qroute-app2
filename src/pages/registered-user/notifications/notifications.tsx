@@ -14,20 +14,8 @@ export default function UserNotifications({ currentUserId: _currentUserId, isAdm
     <main className="min-h-screen w-full bg-[#F7F8FC]">
       <section className="min-h-screen w-full px-4 pb-12 pt-8 sm:px-8 lg:px-12">
         <div className="mx-auto max-w-4xl">
-          {/* TOP NAVIGATION */}
-        <div className="mb-2 lg:fixed lg:left-[80px] lg:top-[64px] lg:z-20 lg:mb-0">
-          <button
-            type="button"
-            onClick={() => navigate("/home")}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
-          >
-            <ArrowLeft size={18} />
-            Back to Home
-          </button>
-        </div>
-
           {/* PAGE INTRODUCTION — matches the Badges page heading layout */}
-          <div className="mt-2 mb-7 lg:mt-12 flex flex-wrap items-end justify-between gap-4">
+          <div className="mt-2 mb-7 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#6355F5]">
                 Updates
@@ -67,6 +55,17 @@ export default function UserNotifications({ currentUserId: _currentUserId, isAdm
             )) : <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center"><CheckCheck className="mx-auto text-gray-300" size={30} /><h2 className="mt-3 text-sm font-semibold text-gray-700">You're all caught up</h2><p className="mt-1 text-xs text-gray-500">There are no unread notifications right now.</p></div>}
           </div>
           <p className="mt-6 text-center text-[11px] text-gray-400">You've reached the end of your notifications. We'll let you know when there's something new!</p>
+          {/* BACK TO HOME (below the content) */}
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() => navigate("/home")}
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
+            >
+              <ArrowLeft size={18} />
+              Back to Home
+            </button>
+          </div>
         </div>
       </section>
     </main>
