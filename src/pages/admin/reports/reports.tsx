@@ -50,41 +50,21 @@ import { logoutCurrentDevice } from "@/lib/authLogout";
 import {
   Flag,
   Search,
-  LayoutDashboard,
-  Route as RouteIcon,
-  Receipt,
-  FileText,
-  Flag,
   Users,
-  Settings,
-  Search,
   MapPinned,
-  Menu,
   X,
   ChevronDown,
   Eye,
   CheckCircle2,
   Clock,
   AlertTriangle,
-  LogOut,
 } from "lucide-react";
 
 export type ReportType = "Post" | "Comment" | "User";
 
 export type ReportStatus = "Pending" | "Reviewed" | "Dismissed";
 
-export default function Reports() {
 type ReportTab = "community" | "map";
-
-const navigationItems = [
-  { label: "Dashboard", icon: LayoutDashboard },
-  { label: "Route Management", icon: RouteIcon },
-  { label: "Fare Management", icon: Receipt },
-  { label: "Post Management", icon: FileText },
-  { label: "Reports", icon: Flag },
-  { label: "User Management", icon: Users },
-  { label: "Settings", icon: Settings },
-];
 
 function getMapReportTargetLabel(report: AdminMapReportRecord): string {
   const snapshot = report.targetSnapshot;
@@ -240,7 +220,6 @@ export default function Reports() {
   // ---------------------------------------------------------------------------
   // Shared page state.
   // ---------------------------------------------------------------------------
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -536,7 +515,6 @@ export default function Reports() {
     (report) => report.status === "Pending",
   ).length;
 
-  const totalPendingCount = pendingCount + mapPendingCount;
   const activePendingCount =
     activeReportTab === "community" ? pendingCount : mapPendingCount;
 
@@ -992,8 +970,22 @@ export default function Reports() {
   }
 
   function handleReportTabChange(tab: ReportTab) {
-    if (isUpdating || isUpdatingMapReport || isApplyingMapTargetAction) return;
+    if (isUpdating || isUpdatingMapReport || isApplyingMapTargetAction) {
+      return;
+    }
 
+    setActiveReportTab(tab);
+    setSelectedReport(null);
+    setSelectedMapReport(null);
+    setUpdateError(null);
+    setModerationError(null);
+    setModerationNotice(null);
+    setMapUpdateError(null);
+    setMapUpdateNotice(null);
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
       {/* Sidebar: same design as the dashboard */}
 
       <AdminSidebar

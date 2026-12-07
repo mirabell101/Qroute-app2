@@ -19,9 +19,6 @@ import AdminSidebar from "@/components/admin/AdminSidebar";
 import {
   Route as RouteIcon,
   Search,
-  Users,
-  Search,
-  UserRound,
   Eye,
   X,
   Pencil,
@@ -30,14 +27,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  LogOut,
   Check,
   Ban,
   Plus,
   GitBranch,
   MapPin,
   RotateCcw,
-  CheckCircle2,
 } from "lucide-react";
 
 import { ROUTES_PER_PAGE, STATUSES, TABS } from "@/components/route-management/constants";
@@ -749,8 +744,6 @@ export default function RouteManagement() {
         <div className="mx-auto max-w-[1500px] p-5 sm:p-8 lg:p-10">
           {/* PAGE TITLE AND SUMMARY */}
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-  
-
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
                 <RouteIcon size={20} />
