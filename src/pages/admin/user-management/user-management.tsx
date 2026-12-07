@@ -8,6 +8,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
+import AccountAvatar from "@/components/account/AccountAvatar";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 
 import {
@@ -314,13 +315,6 @@ export default function UserManagement() {
 
   const adminEmail =
     account?.email || "Administrator";
-
-  const adminInitials = adminDisplayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
 
   /* ------------------------------------------------------------------------ */
   /*                                  STATE                                   */
@@ -1405,9 +1399,11 @@ export default function UserManagement() {
             <div className="hidden h-9 w-px bg-slate-200 sm:block" />
 
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DCE9F7] text-sm font-bold text-[#102E4D]">
-                {adminInitials || "A"}
-              </div>
+              <AccountAvatar
+                account={account}
+                className="h-10 w-10 bg-[#DCE9F7] font-bold text-[#102E4D]"
+                iconSize={20}
+              />
 
               <div className="hidden text-left sm:block">
                 <p className="text-sm font-semibold text-slate-800">
