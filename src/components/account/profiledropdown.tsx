@@ -74,12 +74,30 @@ onClick={() => {
 
         {showMenu && (
           <div
-            className="
+            className={`
               absolute right-0 top-[58px] z-[4000]
-              w-[170px] rounded-xl border border-gray-100
+              ${currentUserId ? "w-[170px]" : "w-[150px]"} rounded-xl border border-gray-100
               bg-white p-2 shadow-[0_4px_15px_rgba(0,0,0,0.18)]
-            "
+            `}
           >
+            {!currentUserId ? (
+              /* Visitors only get a Sign In button */
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMenu(false);
+                  window.location.href = "/login";
+                }}
+                className="
+                  w-full rounded-lg px-3 py-2 text-left
+                  text-[13px] font-medium text-gray-700
+                  transition-colors hover:bg-gray-100
+                "
+              >
+                Sign In
+              </button>
+            ) : (
+              <>
             <button
               type="button"
               onClick={() => {
@@ -136,6 +154,8 @@ onClick={() => {
     {logoutError}
   </p>
 )}
+              </>
+            )}
           </div>
         )}
       </div>
