@@ -493,11 +493,12 @@ router.get(
     const context = getVerifiedAdminContext(res);
     if (!context) return;
     try {
-      const reports = await getAdminReports(
-        getSupabaseClientForAccessToken(
-          context.accessToken,
-        ),
-      );
+    const reports = await getAdminReports(
+      getSupabaseClientForAccessToken(
+        context.accessToken,
+      ),
+      getSupabaseAdminClient(),
+    );
       res.json({
         success: true,
         reports,

@@ -235,6 +235,8 @@ export interface AdminReportRecord {
   date: string;
   status: "Pending" | "Reviewed" | "Dismissed";
   description: string;
+  reportedUserProfilePhotoUrl: string | null;
+  reportedUserGoogleProfilePhotoUrl: string | null;
 }
 
 export interface AdminReportStatusUpdateResult {

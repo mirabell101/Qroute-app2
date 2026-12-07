@@ -10,6 +10,7 @@ import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import AdminMapReportPreview from "@/components/admin/AdminMapReportPreview";
 
 import { useAccountProfile } from "@/components/account/accountProfileStore";
+import AccountAvatar from "@/components/account/AccountAvatar";
 
 import {
   getAdminReports,
@@ -1640,33 +1641,51 @@ export default function Reports() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Reported user</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-1">
+              <div className="space-y-4">
+                {/* Reported user's profile picture and identity */}
+                <div className="flex flex-col items-center rounded-xl bg-[#F4F8FC] px-4 py-6 text-center">
+                  <AccountAvatar
+                    account={{
+                      email: "",
+                      username: null,
+                      displayName: selectedReport.reportedUser,
+                      profilePhotoUrl:
+                        selectedReport.reportedUserProfilePhotoUrl,
+                      googleProfilePhotoUrl:
+                        selectedReport.reportedUserGoogleProfilePhotoUrl,
+                    }}
+                    className="h-24 w-24 bg-[#DCE9F7] text-[#102E4D]"
+                    iconSize={44}
+                  />
+
+                  <p className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Reported User
+                  </p>
+
+                  <p className="mt-1 break-words text-base font-bold text-[#102E4D]">
                     {selectedReport.reportedUser}
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Reporter ID</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
-                    {selectedReport.reporter}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Date submitted</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
-                    {selectedReport.date}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[#F4F8FC] p-4">
-                  <p className="text-xs text-slate-500">Current status</p>
-                  <p className="mt-1 font-semibold text-[#102E4D]">
-                    {selectedReport.status}
-                  </p>
+
+                {/* Other report information */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="rounded-xl bg-[#F4F8FC] p-4">
+                    <p className="text-xs text-slate-500">Date submitted</p>
+                    <p className="mt-1 font-semibold text-[#102E4D]">
+                      {selectedReport.date}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F4F8FC] p-4">
+                    <p className="text-xs text-slate-500">Current status</p>
+                    <p className="mt-1 font-semibold text-[#102E4D]">
+                      {selectedReport.status}
+                    </p>
+                  </div>
                 </div>
               </div>
-
+              </div>
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
                   Report details

@@ -1,7 +1,14 @@
+
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import {
+  getGoogleProfilePhotoUrl,
+  getProfilePhotoUrl,
+} from "../account.ts";
 
 import { AdminNotFoundError } from "./errors.ts";
 import { isNullableDatabaseString, isPlainRecord } from "./helpers.ts";
+
 import type {
   AdminReportRecord,
   AdminReportStatusUpdateResult,
@@ -10,11 +17,63 @@ import type {
 type AdminReportStatus = "Pending" | "Reviewed" | "Dismissed";
 type AdminReportTargetType = "post" | "comment" | "user";
 
-function parseNullableId(value: unknown, fieldLabel: string): string | null {
+interface ReportedUserAvatar {
+  profilePhotoUrl: string | null;
+  googleProfilePhotoUrl: string | null;
+}
+
+/**
+ * Retrieves both possible profile-photo sources for the reported account.
+ *
+ * Uploaded profile photos take priority in AccountAvatar.
+ * Google metadata is retrieved through the trusted Auth Admin client.
+ *
+ * Photo lookup failures do not prevent administrators from reviewing reports.
+ */
+async function getReportedUserAvatar(
+  adminClient: SupabaseClient,
+  userId: string,
+): Promise<ReportedUserAvatar> {
+  const uploadedPhotoPromise = getProfilePhotoUrl(
+    adminClient,
+    userId,
+  ).catch(() => null);
+
+  let userMetadata: Record<string, unknown> | null = null;
+
+  try {
+    const { data, error } =
+      await adminClient.auth.admin.getUserById(userId);
+
+    if (
+      !error &&
+      data.user &&
+      isPlainRecord(data.user.user_metadata)
+    ) {
+      userMetadata = data.user.user_metadata;
+    }
+  } catch {
+    // A missing or unavailable Auth record should not prevent report review.
+  }
+
+  const profilePhotoUrl = await uploadedPhotoPromise;
+
+  return {
+    profilePhotoUrl,
+    googleProfilePhotoUrl: getGoogleProfilePhotoUrl(userMetadata),
+  };
+}
+
+function parseNullableId(
+  value: unknown,
+  fieldLabel: string,
+): string | null {
   if (value === null) return null;
 
   if (typeof value !== "string") {
-    throw new Error(`Admin reports returned an invalid ${fieldLabel}.`);
+    throw new Error(
+      `Admin reports returned an invalid ${fieldLabel}.`,
+    );
   }
 
   return value;
@@ -22,6 +81,7 @@ function parseNullableId(value: unknown, fieldLabel: string): string | null {
 
 export async function getAdminReports(
   client: SupabaseClient,
+  adminClient: SupabaseClient,
 ): Promise<AdminReportRecord[]> {
   const { data, error } = await client
     .from("community_reports")
@@ -32,19 +92,24 @@ export async function getAdminReports(
 
   if (error) throw error;
 
-  // Validate the raw rows independently of generated PostgREST relationship types.
+  // Validate raw rows independently of generated PostgREST relationship types.
   const rawRows: unknown = data;
 
   if (!Array.isArray(rawRows)) {
-    throw new Error("Admin reports returned an invalid database result.");
+    throw new Error(
+      "Admin reports returned an invalid database result.",
+    );
   }
 
-  return rawRows.map((rawRow: unknown) => {
+  const parsedReports = rawRows.map((rawRow: unknown) => {
     if (!isPlainRecord(rawRow)) {
-      throw new Error("Admin reports returned an invalid record.");
+      throw new Error(
+        "Admin reports returned an invalid record.",
+      );
     }
 
     const targetType = rawRow.target_type;
+
     let type: AdminReportRecord["type"];
     let normalizedTargetType: AdminReportTargetType;
 
@@ -58,7 +123,9 @@ export async function getAdminReports(
       type = "User";
       normalizedTargetType = "user";
     } else {
-      throw new Error("Admin reports returned an invalid target type.");
+      throw new Error(
+        "Admin reports returned an invalid target type.",
+      );
     }
 
     const id = Number(rawRow.id);
@@ -78,11 +145,21 @@ export async function getAdminReports(
       typeof rawRow.created_at !== "string" ||
       !isNullableDatabaseString(rawRow.description)
     ) {
-      throw new Error("Admin reports returned an invalid record.");
+      throw new Error(
+        "Admin reports returned an invalid record.",
+      );
     }
 
-    const postId = parseNullableId(rawRow.post_id, "post id");
-    const commentId = parseNullableId(rawRow.comment_id, "comment id");
+    const postId = parseNullableId(
+      rawRow.post_id,
+      "post id",
+    );
+
+    const commentId = parseNullableId(
+      rawRow.comment_id,
+      "comment id",
+    );
+
     const reportedUserId = parseNullableId(
       rawRow.reported_user_id,
       "reported user id",
@@ -99,13 +176,58 @@ export async function getAdminReports(
       reportedContent: rawRow.reported_content,
       reporter: rawRow.reporter_id,
       reportedUser: rawRow.reported_user_name,
-      date: new Date(rawRow.created_at).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
+      date: new Date(rawRow.created_at).toLocaleDateString(
+        "en-US",
+        {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        },
+      ),
       status: rawRow.status,
       description: rawRow.description ?? "",
+    };
+  });
+
+  // Resolve each distinct reported account only once.
+  const reportedUserIds = [
+    ...new Set(
+      parsedReports
+        .map((report) => report.reportedUserId)
+        .filter(
+          (userId): userId is string => userId !== null,
+        ),
+    ),
+  ];
+
+  const avatarResults = await Promise.all(
+    reportedUserIds.map(async (userId) => ({
+      userId,
+      avatar: await getReportedUserAvatar(
+        adminClient,
+        userId,
+      ),
+    })),
+  );
+
+  const avatarByUserId = new Map(
+    avatarResults.map(({ userId, avatar }) => [
+      userId,
+      avatar,
+    ]),
+  );
+
+  return parsedReports.map((report) => {
+    const avatar = report.reportedUserId
+      ? avatarByUserId.get(report.reportedUserId)
+      : undefined;
+
+    return {
+      ...report,
+      reportedUserProfilePhotoUrl:
+        avatar?.profilePhotoUrl ?? null,
+      reportedUserGoogleProfilePhotoUrl:
+        avatar?.googleProfilePhotoUrl ?? null,
     };
   });
 }
@@ -121,12 +243,16 @@ export async function updateAdminReportStatus(
   status: AdminReportStatus,
 ): Promise<AdminReportStatusUpdateResult> {
   if (!Number.isSafeInteger(id) || id < 1) {
-    throw new Error("A valid community report id is required.");
+    throw new Error(
+      "A valid community report id is required.",
+    );
   }
 
   const { data: selectedReport, error: lookupError } = await client
     .from("community_reports")
-    .select("target_type, post_id, comment_id, reported_user_id, status")
+    .select(
+      "target_type, post_id, comment_id, reported_user_id, status",
+    )
     .eq("id", id)
     .maybeSingle();
 
@@ -135,7 +261,9 @@ export async function updateAdminReportStatus(
   const rawSelectedReport: unknown = selectedReport;
 
   if (!isPlainRecord(rawSelectedReport)) {
-    throw new AdminNotFoundError("Community report not found.");
+    throw new AdminNotFoundError(
+      "Community report not found.",
+    );
   }
 
   const targetType = rawSelectedReport.target_type;
@@ -145,7 +273,9 @@ export async function updateAdminReportStatus(
     targetType !== "comment" &&
     targetType !== "user"
   ) {
-    throw new Error("Community report has an invalid target type.");
+    throw new Error(
+      "Community report has an invalid target type.",
+    );
   }
 
   const targetIdValue =
@@ -156,17 +286,24 @@ export async function updateAdminReportStatus(
         : rawSelectedReport.reported_user_id;
 
   if (!isNullableDatabaseString(targetIdValue)) {
-    throw new Error("Community report has an invalid target identifier.");
+    throw new Error(
+      "Community report has an invalid target identifier.",
+    );
   }
 
   const targetId = targetIdValue;
   const updatedAt = new Date().toISOString();
+
   let updatedReportIds: number[] = [];
 
   if (status === "Reviewed") {
     // Do not use a stale already-processed report to review its remaining duplicates.
     if (rawSelectedReport.status !== "Pending") {
-      return { updatedReportIds: [], targetType, targetId };
+      return {
+        updatedReportIds: [],
+        targetType,
+        targetId,
+      };
     }
 
     if (targetId !== null) {
@@ -180,39 +317,53 @@ export async function updateAdminReportStatus(
       // A single SQL UPDATE statement changes the complete pending duplicate set.
       const { data, error } = await client
         .from("community_reports")
-        .update({ status: "Reviewed", updated_at: updatedAt })
+        .update({
+          status: "Reviewed",
+          updated_at: updatedAt,
+        })
         .eq("target_type", targetType)
         .eq(targetColumn, targetId)
         .eq("status", "Pending")
         .select("id");
 
       if (error) throw error;
+
       updatedReportIds = parseUpdatedReportIds(data);
     } else {
       // Never group orphaned reports with unknown/missing target IDs.
       const { data, error } = await client
         .from("community_reports")
-        .update({ status: "Reviewed", updated_at: updatedAt })
+        .update({
+          status: "Reviewed",
+          updated_at: updatedAt,
+        })
         .eq("id", id)
         .eq("status", "Pending")
         .select("id");
 
       if (error) throw error;
+
       updatedReportIds = parseUpdatedReportIds(data);
     }
   } else {
     // Dismiss and reset affect only the selected report.
     const { data, error } = await client
       .from("community_reports")
-      .update({ status, updated_at: updatedAt })
+      .update({
+        status,
+        updated_at: updatedAt,
+      })
       .eq("id", id)
       .select("id");
 
     if (error) throw error;
+
     updatedReportIds = parseUpdatedReportIds(data);
 
     if (updatedReportIds.length === 0) {
-      throw new AdminNotFoundError("Community report not found.");
+      throw new AdminNotFoundError(
+        "Community report not found.",
+      );
     }
   }
 
@@ -223,20 +374,28 @@ export async function updateAdminReportStatus(
   };
 }
 
-function parseUpdatedReportIds(value: unknown): number[] {
+function parseUpdatedReportIds(
+  value: unknown,
+): number[] {
   if (!Array.isArray(value)) {
-    throw new Error("Community report update returned invalid data.");
+    throw new Error(
+      "Community report update returned invalid data.",
+    );
   }
 
   return value.map((row: unknown) => {
     if (!isPlainRecord(row)) {
-      throw new Error("Community report update returned an invalid row.");
+      throw new Error(
+        "Community report update returned an invalid row.",
+      );
     }
 
     const id = Number(row.id);
 
     if (!Number.isSafeInteger(id) || id < 1) {
-      throw new Error("Community report update returned an invalid report id.");
+      throw new Error(
+        "Community report update returned an invalid report id.",
+      );
     }
 
     return id;
