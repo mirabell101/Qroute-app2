@@ -95,6 +95,38 @@ export interface AdminTransportTypeRecord {
   color: string;
 }
 
+
+export interface AdminCommunityPostRecord {
+  id: string;
+
+  author_id: string;
+  author_display_name: string;
+
+  title: string;
+  content: string;
+
+  start_name: string;
+  start_latitude: number;
+  start_longitude: number;
+
+  destination_name: string;
+  destination_latitude: number;
+  destination_longitude: number;
+
+  transport_type_id: number | null;
+  transport_type: string | null;
+
+  photo_paths: string[];
+
+  is_hidden: boolean;
+  created_at: string;
+
+  comment_count: number;
+  upvotes: number;
+  downvotes: number;
+}
+
+
 export interface AdminRouteStopPayload {
   kind: "terminal" | "stop";
   id: number;
