@@ -1,11 +1,14 @@
 import { requestAdmin } from "./request";
 import { isAdminReportRecord } from "./validation";
 import type { AdminReportRecord } from "./types";
+import {notifyAdminPendingReportsChanged} from "./pendingReports";
+
 
 export interface AdminReportStatusUpdateResult {
   updatedReportIds: number[];
   updatedCount: number;
 }
+
 
 function isPositiveSafeInteger(value: unknown): value is number {
   return (
@@ -68,9 +71,10 @@ export async function updateAdminReportStatus(
   ) {
     throw new Error("Admin service returned an invalid report status update.");
   }
-
+    notifyAdminPendingReportsChanged();
   return {
     updatedReportIds,
     updatedCount,
   };
 }
+

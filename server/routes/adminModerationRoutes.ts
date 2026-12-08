@@ -12,6 +12,9 @@ import {
   applyAdminMapReportTargetAction,
 } from "../admin/mapReports.ts";
 import {
+  getAdminPendingReportCounts,
+} from "../admin/pendingReports.ts";
+import {
   getAdminMapImagesForLocation,
   getAdminMapImagesForProposal,
 } from "../adminMapImages.ts";
@@ -579,6 +582,47 @@ router.patch(
     }
   },
 );
+
+
+// -----------------------------------------------------------------------------
+// Reports: shared pending counts
+// -----------------------------------------------------------------------------
+//
+// GET /api/admin/reports/pending-counts
+//
+// Returns aggregate counts only. Community Reports use the authenticated
+// administrator client, while Map Reports use the trusted backend client.
+//
+// No report records or reporter information are returned.
+//
+router.get(
+  "/reports/pending-counts",
+  async (_req: Request, res: Response) => {
+    const context = getVerifiedAdminContext(res);
+    if (!context) return;
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const pendingCounts = await getAdminPendingReportCounts(
+        getSupabaseClientForAccessToken(context.accessToken),
+        getSupabaseAdminClient(),
+      );
+
+      res.json({
+        success: true,
+        ...pendingCounts,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load pending report counts.",
+      );
+    }
+  },
+);
+
 // -----------------------------------------------------------------------------
 // Community post deletion
 // -----------------------------------------------------------------------------

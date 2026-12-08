@@ -1,3 +1,4 @@
+
 import type { ComponentType } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -15,10 +16,13 @@ import {
 import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import qrouteQIcon from "@/assets/qroute-q-icon.png";
 import { Sidebar } from "@/components/sidebar";
+import {
+  useAdminPendingReportCounts,
+} from "@/components/admin/useAdminPendingReportCounts";
 import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
 
 // ==================================================
-// NAVIGATION (single source of truth for every admin page)
+// NAVIGATION
 // ==================================================
 
 const ADMIN_NAVIGATION_ITEMS = [
@@ -35,25 +39,48 @@ export type AdminSidebarLabel =
   (typeof ADMIN_NAVIGATION_ITEMS)[number]["label"];
 
 interface AdminSidebarFooterButton {
-  /** Label used both for the button text and the navigation lookup. */
+  /**
+   * Label used both for the button text and navigation lookup.
+   */
   label: string;
   icon: ComponentType<{ size?: number }>;
 }
 
 export interface AdminSidebarProps {
-  /** Highlights the menu item of the page that is currently open. */
+  /**
+   * Highlights the menu item of the page that is currently open.
+   */
   activeLabel?: AdminSidebarLabel;
-  /** Called after a menu item is chosen. */
+
+  /**
+   * Called after a menu item is chosen.
+   */
   onNavigate?: () => void;
-  /** Sign out handler owned by the page. */
+
+  /**
+   * Sign out handler owned by the page.
+   */
   onLogout: () => void;
+
   isLoggingOut?: boolean;
   logoutError?: string | null;
-  /** Limits the menu to these labels (e.g. moderators). Defaults to all. */
+
+  /**
+   * Limits the menu to these labels (e.g. moderators).
+   * Defaults to all.
+   */
   visibleLabels?: readonly string[];
-  /** Small count pills shown next to a menu item, keyed by label. */
+
+  /**
+   * Optional manual count pills for other navigation items.
+   *
+   * Reports always uses the shared pending-report count.
+   */
   badges?: Partial<Record<AdminSidebarLabel, number>>;
-  /** Overrides the "Preview of the System" footer button. */
+
+  /**
+   * Overrides the "Preview of the System" footer button.
+   */
   footerButton?: AdminSidebarFooterButton;
 }
 
@@ -63,11 +90,11 @@ const DEFAULT_FOOTER_BUTTON: AdminSidebarFooterButton = {
 };
 
 /**
- * The one QRoute admin sidebar. Every admin page renders this component so
- * the logo, menu, and footer buttons look identical throughout the admin side.
+ * The one QRoute admin sidebar.
  *
- * Collapse behavior matches the user-side sidebar: it is always visible and
- * shrinks to an icon-only rail on smaller screens (labels appear from `lg` up).
+ * Pending Reports is retrieved through the shared
+ * AdminPendingReportsProvider and is therefore consistent
+ * across all admin pages.
  */
 export default function AdminSidebar({
   activeLabel,
@@ -80,6 +107,8 @@ export default function AdminSidebar({
   footerButton = DEFAULT_FOOTER_BUTTON,
 }: AdminSidebarProps) {
   const navigate = useNavigate();
+
+  const { totalPendingCount } = useAdminPendingReportCounts();
 
   const items = visibleLabels
     ? ADMIN_NAVIGATION_ITEMS.filter((item) =>
@@ -105,10 +134,20 @@ export default function AdminSidebar({
     return {
       label: item.label,
       icon: item.icon,
-      badge: badges?.[item.label] ?? 0,
+
+      // The Reports badge is always sourced from the shared provider.
+      // Other navigation items retain their optional manual badges.
+      badge:
+        item.label === "Reports"
+          ? totalPendingCount
+          : badges?.[item.label],
+
       disabled: !destination,
+
       title: destination
-        ? item.label
+        ? item.label === "Reports"
+          ? `Reports — ${totalPendingCount} pending`
+          : item.label
         : `${item.label} is unavailable in the current system.`,
     };
   });
@@ -171,7 +210,10 @@ export default function AdminSidebar({
           </button>
 
           {logoutError && (
-            <p role="alert" className="mt-2 text-center text-xs text-red-300">
+            <p
+              role="alert"
+              className="mt-2 text-center text-xs text-red-300"
+            >
               {logoutError}
             </p>
           )}

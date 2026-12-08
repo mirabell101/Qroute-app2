@@ -6,6 +6,10 @@ import {
   isAdminMapReportTargetManagementState,
 } from "./validation";
 
+import {
+  notifyAdminPendingReportsChanged,
+} from "./pendingReports";
+
 import type {
   AdminMapReportRecord,
   AdminMapReportStatus,
@@ -189,4 +193,5 @@ export async function updateAdminMapReportStatus(
       "Admin service returned an invalid Map Report status result.",
     );
   }
+   notifyAdminPendingReportsChanged();
 }

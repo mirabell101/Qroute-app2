@@ -11,11 +11,16 @@ import { isNullableDatabaseString, isPlainRecord } from "./helpers.ts";
 
 import type {
   AdminReportRecord,
-  AdminReportStatusUpdateResult,
 } from "./types.ts";
 
 type AdminReportStatus = "Pending" | "Reviewed" | "Dismissed";
 type AdminReportTargetType = "post" | "comment" | "user";
+
+interface AdminReportStatusUpdateResult {
+  updatedReportIds: number[];
+  targetType: AdminReportTargetType;
+  targetId: string | null;
+}
 
 interface ReportedUserAvatar {
   profilePhotoUrl: string | null;

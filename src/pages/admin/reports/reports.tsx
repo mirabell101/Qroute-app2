@@ -804,7 +804,6 @@ export default function Reports() {
         onLogout={() => void handleLogout()}
         isLoggingOut={isLoggingOut}
         logoutError={logoutError}
-        badges={{ Reports: pendingCount }}
       />
 
       <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
