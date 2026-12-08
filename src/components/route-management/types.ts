@@ -1,8 +1,8 @@
 import { TABS } from "./constants";
+
 import type {
   AdminRouteRecord,
   AdminRouteArchiveRecoveryStatus,
-  AdminStandaloneLocationArchiveRecoveryStatus,
   AdminTransitPointRecord,
   AdminTransportTypeRecord,
   RouteManagementEntityType,
@@ -19,10 +19,26 @@ export type RecordData =
   | AdminTransitPointRecord
   | AdminTransportTypeRecord;
 
+export interface StandaloneLocationArchiveRecoveryState {
+  entityType: "stop" | "terminal";
+  entityId: number;
+  archiveOperationId?: string | null;
+  canRestore: boolean;
+  canReconcile: boolean;
+  reason: string;
+  linkedRouteCount: number;
+  linkedRoutes: {
+    id: number;
+    name: string;
+  }[];
+}
+
 export interface ManagementRow {
   key: string;
+  standaloneArchiveRecovery: StandaloneLocationArchiveRecoveryState | null;
   entityType: ManagementEntity;
   id: number;
+  createdAt: string;
   name: string;
   transportTypeId: number | null;
   transportTypeName: string;
@@ -36,20 +52,11 @@ export interface ManagementRow {
   isBanned: boolean;
   isDeleted: boolean;
 
-  /** Recovery operation owned by a route archive. */
+  /**
+   * Admin-only recovery metadata for route archive operations.
+   * Stops, terminals, and transport types do not own a route archive operation.
+   */
   archiveRecovery: AdminRouteArchiveRecoveryStatus | null;
-
-  /** Recovery operation owned by an independent stop/terminal archive. */
-  standaloneArchiveRecovery:
-    | AdminStandaloneLocationArchiveRecoveryStatus
-    | null;
-
-  /** Routes currently associated with this location. */
-  linkedRoutes: {
-    id: number;
-    name: string;
-  }[];
-
   record: RecordData;
 }
 

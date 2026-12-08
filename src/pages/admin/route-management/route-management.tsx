@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
-import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import { RouteManagementMap } from "@/components/map/RouteManagementMap";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 import { logoutCurrentDevice } from "@/lib/authLogout";
@@ -65,6 +65,25 @@ import type { EditorState, ManagementRow, ManagementTab } from "@/components/rou
 export default function RouteManagement() {
   const navigate = useNavigate();
   const { userId, account } = useAccountProfile();
+
+  // ----------------------------------------------------------
+  // CREATED AT DATE
+  // ----------------------------------------------------------
+  const recordDateFormatter = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Manila",
+});
+
+function formatRecordCreatedAt(value: string): string {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Unavailable";
+  }
+
+  return recordDateFormatter.format(date);
+}
 
   // ----------------------------------------------------------
   // FILTER AND PAGINATION STATE
@@ -205,6 +224,7 @@ export default function RouteManagement() {
       key: `route-${record.id}`,
       entityType: "route",
       id: record.id,
+      createdAt: record.created_at,
       name: record.name,
       transportTypeId: record.transport_type_id,
       transportTypeName:
@@ -226,6 +246,7 @@ export default function RouteManagement() {
       key: `stop-${record.id}`,
       entityType: "stop",
       id: record.id,
+      createdAt: record.created_at,
       name: record.name,
       transportTypeId: record.transport_type_id,
       transportTypeName:
@@ -249,6 +270,7 @@ export default function RouteManagement() {
       key: `terminal-${record.id}`,
       entityType: "terminal",
       id: record.id,
+      createdAt: record.created_at,
       name: record.name,
       transportTypeId: record.transport_type_id,
       transportTypeName:
@@ -272,6 +294,7 @@ export default function RouteManagement() {
       key: `transport_type-${record.id}`,
       entityType: "transport_type",
       id: record.id,
+      createdAt: record.created_at,
       name: record.name,
       transportTypeId: record.id,
       transportTypeName: record.name,
@@ -286,7 +309,18 @@ export default function RouteManagement() {
       record,
     }));
 
-    return [...routeRows, ...stopRows, ...terminalRows, ...typeRows];
+    const combinedRows = [...routeRows, ...stopRows, ...terminalRows, ...typeRows];
+
+    return combinedRows.sort((left, right) => {
+      const timestampDifference =
+        Date.parse(right.createdAt) - Date.parse(left.createdAt);
+
+      if (timestampDifference !== 0) {
+        return timestampDifference;
+      }
+
+      return left.key.localeCompare(right.key);
+    });
   }, [
     data,
     dataOwnerId,
@@ -406,9 +440,18 @@ export default function RouteManagement() {
   // displaying them inside the same unified Pending Contributions card.
   const pendingRouteChangeProposals = useMemo(
     () =>
-      data.routeChangeProposals.filter(
-        (proposal) => proposal.status === "pending",
-      ),
+      data.routeChangeProposals
+        .filter((proposal) => proposal.status === "pending")
+        .sort((left, right) => {
+          const timestampDifference =
+            Date.parse(right.created_at) - Date.parse(left.created_at);
+
+          if (timestampDifference !== 0) {
+            return timestampDifference;
+          }
+
+          return right.id - left.id;
+        }),
     [data.routeChangeProposals],
   );
 
@@ -721,14 +764,22 @@ export default function RouteManagement() {
             {isAdmin && <AdminNotificationBell adminUserId={userId ?? ""} />}
             <div className="hidden h-9 w-px bg-slate-200 sm:block" />
 
-            <AdminProfileMenu
-              account={account}
-              name={accountName}
-              email={account?.email || "Route Management"}
-              onLogout={() => void handleLogout()}
-              isLoggingOut={isLoggingOut}
-              logoutError={logoutError}
-            />
+            <div className="flex items-center gap-2.5">
+              <AccountAvatar
+                account={account}
+                className="h-10 w-10 bg-[#DCE9F7] font-bold text-[#102E4D]"
+                iconSize={20}
+              />
+
+              <div className="hidden text-left sm:block">
+                <p className="text-sm font-semibold text-slate-800">
+                  {accountName}
+                </p>
+                <p className="max-w-[180px] truncate text-xs text-slate-500">
+                  {account?.email || "Route Management"}
+                </p>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -1048,18 +1099,24 @@ export default function RouteManagement() {
             {/* RECORD TABLE */}
             <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+                <table className="w-full min-w-[980px] border-collapse text-left text-sm">
                   <thead className="bg-[#EAF1F8] text-slate-600">
                     <tr>
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Category
                       </th>
+
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Record
                       </th>
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Transport Type
                       </th>
+
+                      <th className="whitespace-nowrap px-5 py-4 text-xs font-semibold uppercase tracking-wide">
+                        Created At
+                      </th>
+                      
                       <th className="px-5 py-4 text-xs font-semibold uppercase tracking-wide">
                         Status
                       </th>
@@ -1080,7 +1137,7 @@ export default function RouteManagement() {
                         const route = isRouteRecord(row.record) ? row.record : null;
                         const point: AdminTransitPointRecord | null =
                           isTransitPointRecord(row.record) ? row.record : null;
-
+                        
                         const isStandaloneLocation =
                           row.entityType === "stop" || row.entityType === "terminal";
 
@@ -1126,12 +1183,22 @@ export default function RouteManagement() {
                                 )}
                             </td>
 
+
                             <td className="px-5 py-4">
                               <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700">
                                 {transportIcon(row.transportTypeName)}
                                 {row.transportTypeName}
                               </span>
                             </td>
+                            <td className="whitespace-nowrap px-5 py-4">
+
+                            <time
+                              dateTime={row.createdAt}
+                              className="text-xs font-medium text-slate-600"
+                            >
+                              {formatRecordCreatedAt(row.createdAt)}
+                            </time>
+                          </td>
 
                             <td className="px-5 py-4">
                               <span
@@ -1294,7 +1361,7 @@ export default function RouteManagement() {
                       })
                     ) : (
                       <tr>
-                        <td colSpan={5} className="px-6 py-16 text-center">
+                        <td colSpan={6} className="px-6 py-16 text-center">
                           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAF1F8] text-[#102E4D]">
                             <RouteIcon size={25} />
                           </div>

@@ -83,7 +83,7 @@ export interface AdminRouteStop {
 export interface AdminRouteRecord {
 
   id: number;
-
+  created_at: string;
   name: string;
 
   transport_type_id: number;
@@ -127,7 +127,7 @@ export interface AdminRouteRecord {
 export interface AdminTransitPointRecord {
 
   id: number;
-
+  created_at: string;
   name: string;
 
   description?: string | null;
@@ -165,7 +165,7 @@ export interface AdminTransitPointRecord {
 export interface AdminTransportTypeRecord {
 
   id: number;
-
+  created_at: string;
   name: string;
 
   color: string;

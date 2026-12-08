@@ -1,26 +1,38 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AdminRouteUpdateInput } from "../adminValidation.ts";
+
 import { AdminInputError, AdminNotFoundError } from "./errors.ts";
+
 import {
   getSingleRelatedRecord,
   isNullableDatabaseString,
   isNullableFiniteNumber,
   isPlainRecord,
 } from "./helpers.ts";
+
 import type {
   AdminRouteChangeProposalPointRecord,
   AdminRouteChangeProposalRecord,
   AdminRouteChangeProposalType,
   AdminRouteManagementData,
-  AdminRoutePointRecord,
   AdminRouteRecord,
-  AdminRouteStopRecord,
-  AdminTransitModerationStatus,
   AdminTransitPointRecord,
   AdminTransportTypeRecord,
 } from "./types.ts";
+/**
+ * Derive nested route-stop types from the existing route contract.
+ * These are helper types, not independent database record types.
+ */
+type AdminRouteStopRecord =
+  AdminRouteRecord["route_stops"][number];
 
+type AdminRoutePointRecord =
+  NonNullable<AdminRouteStopRecord["terminals"]>;
+
+type AdminTransitModerationStatus =
+  NonNullable<AdminRoutePointRecord["moderation_status"]>;
+  
 const proposalTypes = [
   "insert_point",
   "extend_route",
@@ -43,6 +55,21 @@ function requireString(
 ): string {
   if (typeof value !== "string") {
     throw new Error(`${fieldLabel} must be a string.`);
+  }
+
+  return value;
+}
+
+function requireTimestamp(
+  value: unknown,
+  fieldLabel: string,
+): string {
+  if (
+    typeof value !== "string" ||
+    value.trim().length === 0 ||
+    !Number.isFinite(Date.parse(value))
+  ) {
+    throw new Error(`${fieldLabel} must be a valid timestamp.`);
   }
 
   return value;
@@ -138,6 +165,7 @@ function parseTransportTypeRelation(
   fieldLabel: string,
 ): { name: string; color: string } | null {
   const related = getSingleRelatedRecord(value, fieldLabel);
+
   if (!related) return null;
 
   return {
@@ -155,6 +183,7 @@ function parseTransportTypeRecord(
 
   return {
     id: requireSafeInteger(value.id, "Transport type id"),
+    created_at: requireTimestamp(value.created_at, "Transport type created_at"),
     name: requireString(value.name, "Transport type name"),
     color: requireString(value.color, "Transport type color"),
   };
@@ -196,6 +225,7 @@ function parseAdminTransitPoint(
 
   const point: AdminTransitPointRecord = {
     id: requireSafeInteger(value.id, `${fieldLabel}.id`),
+    created_at: requireTimestamp(value.created_at, `${fieldLabel}.created_at`),
     name: requireString(value.name, `${fieldLabel}.name`),
     latitude: requireFiniteNumber(value.latitude, `${fieldLabel}.latitude`),
     longitude: requireFiniteNumber(value.longitude, `${fieldLabel}.longitude`),
@@ -257,6 +287,7 @@ function parseAdminRouteStop(value: unknown): AdminRouteStopRecord {
     value.terminals,
     "Route stop terminal relation",
   );
+
   const stopRelation = getSingleRelatedRecord(
     value.stops,
     "Route stop stop relation",
@@ -277,6 +308,7 @@ function parseAdminRouteStop(value: unknown): AdminRouteStopRecord {
       stopRelation,
       "Route stop stop",
     );
+
     const stopType = stopRelation.stop_type;
 
     if (
@@ -343,6 +375,7 @@ function parseAdminRouteRecord(value: unknown): AdminRouteRecord {
 
   return {
     id: requireSafeInteger(value.id, "Route id"),
+    created_at: requireTimestamp(value.created_at, "Route created_at"),
     name: requireString(value.name, "Route name"),
     transport_type_id: requireSafeInteger(
       value.transport_type_id,
@@ -399,6 +432,7 @@ export async function getAdminRoutes(
     .select(
       `
       id,
+      created_at,
       name,
       transport_type_id,
       is_active,
@@ -420,7 +454,7 @@ export async function getAdminRoutes(
       )
     `,
     )
-    .order("name", { ascending: true })
+    .order("created_at", { ascending: false })
     .order("stop_order", {
       ascending: true,
       referencedTable: "route_stops",
@@ -524,6 +558,7 @@ function parseProposalPoint(
     value.terminals,
     "Proposal point terminal relation",
   );
+
   const stopRelation = getSingleRelatedRecord(
     value.stops,
     "Proposal point stop relation",
@@ -532,6 +567,7 @@ function parseProposalPoint(
   point.terminals = terminalRelation
     ? parseAdminTransitPoint(terminalRelation, "Proposal terminal")
     : null;
+
   point.stops = stopRelation
     ? parseAdminTransitPoint(stopRelation, "Proposal stop")
     : null;
@@ -565,6 +601,7 @@ function parsePendingRouteChangeProposal(
   }
 
   const proposalId = requireSafeInteger(value.id, "Proposal id");
+
   const points = value.route_change_proposal_points.map((point: unknown) =>
     parseProposalPoint(point, proposalId),
   );
@@ -609,6 +646,7 @@ function parsePendingRouteChangeProposal(
   }
 
   const activeOrders: number[] = [];
+
   let removedPointCount = 0;
   let newPointCount = 0;
 
@@ -705,6 +743,7 @@ async function getPendingRouteChangeProposals(
         proposed_longitude,
         terminals (
           id,
+          created_at,
           name,
           latitude,
           longitude,
@@ -719,6 +758,7 @@ async function getPendingRouteChangeProposals(
         ),
         stops (
           id,
+          created_at,
           name,
           description,
           stop_type,
@@ -737,7 +777,7 @@ async function getPendingRouteChangeProposals(
     `,
     )
     .eq("status", "pending")
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: false });
 
   if (error) throw error;
 
@@ -761,22 +801,26 @@ export async function getAdminRouteManagementData(
     routeChangeProposals,
   ] = await Promise.all([
     getAdminRoutes(client),
+
     client
       .from("stops")
       .select(
-        "id, name, description, stop_type, latitude, longitude, transport_type_id, is_active, is_approved, is_banned, is_deleted, moderation_status, moderation_note, transport_types(name, color)",
+        "id, created_at, name, description, stop_type, latitude, longitude, transport_type_id, is_active, is_approved, is_banned, is_deleted, moderation_status, moderation_note, transport_types(name, color)",
       )
-      .order("name", { ascending: true }),
+      .order("created_at", { ascending: false }),
+
     client
       .from("terminals")
       .select(
-        "id, name, latitude, longitude, transport_type_id, is_active, is_approved, is_banned, is_deleted, moderation_status, moderation_note, transport_types(name, color)",
+        "id, created_at, name, latitude, longitude, transport_type_id, is_active, is_approved, is_banned, is_deleted, moderation_status, moderation_note, transport_types(name, color)",
       )
-      .order("name", { ascending: true }),
+      .order("created_at", { ascending: false }),
+
     client
       .from("transport_types")
-      .select("id, name, color")
-      .order("name", { ascending: true }),
+      .select("id, created_at, name, color")
+      .order("created_at", { ascending: false }),
+
     getPendingRouteChangeProposals(client),
   ]);
 
@@ -799,9 +843,11 @@ export async function getAdminRouteManagementData(
   const stops = rawStops.map((row: unknown) =>
     parseAdminTransitPoint(row, "Stop"),
   );
+
   const terminals = rawTerminals.map((row: unknown) =>
     parseAdminTransitPoint(row, "Terminal"),
   );
+
   const transportTypes = rawTransportTypes.map((row: unknown) =>
     parseTransportTypeRecord(row),
   );
@@ -816,6 +862,7 @@ export async function getAdminRouteManagementData(
       if (!point.is_new_point) continue;
 
       if (point.stop_id !== null) proposalOwnedStopIds.add(point.stop_id);
+
       if (point.terminal_id !== null) {
         proposalOwnedTerminalIds.add(point.terminal_id);
       }
@@ -855,10 +902,13 @@ export async function updateAdminRoute(
   const updates: Record<string, unknown> = {};
 
   if (input.name !== undefined) updates.name = input.name;
+
   if (input.transportTypeId !== undefined) {
     updates.transport_type_id = input.transportTypeId;
   }
+
   if (input.variantId !== undefined) updates.variant_id = input.variantId;
+
   if (input.isActive !== undefined) updates.is_active = input.isActive;
 
   if (input.stops !== undefined) {
@@ -873,6 +923,7 @@ export async function updateAdminRoute(
     }
 
     updates.moderation_status = input.moderationStatus;
+
     updates.moderation_note =
       input.moderationStatus === "rejected"
         ? input.moderationNote ?? null
