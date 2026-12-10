@@ -144,13 +144,14 @@ async function fetchAuthenticatedRouteMapIndex(): Promise<RouteMapIndex> {
   const { data, error } = await supabase
     .from("routes")
     .select(
-      `
+           `
         id,
         name,
         transport_type_id,
         is_active,
         is_deleted,
         transport_types ( name, color ),
+        transport_variants ( id ),
         route_stops (
           route_id,
           stop_order,

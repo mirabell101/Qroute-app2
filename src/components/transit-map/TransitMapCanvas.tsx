@@ -1,3 +1,4 @@
+
 import {
   Fragment,
   useEffect,
@@ -60,7 +61,9 @@ import type {
 // ============================================================
 
 delete (
-  L.Icon.Default.prototype as L.Icon.Default & { _getIconUrl?: unknown }
+  L.Icon.Default.prototype as L.Icon.Default & {
+    _getIconUrl?: unknown;
+  }
 )._getIconUrl;
 
 L.Icon.Default.mergeOptions({
@@ -73,11 +76,15 @@ L.Icon.Default.mergeOptions({
 // ROUTE LINE STYLE
 // ============================================================
 
-function getRouteDashArray(routeId: number, transportName: string): string {
+function getRouteDashArray(
+  routeId: number,
+  transportName: string,
+): string {
   const normalizedName = transportName.toLowerCase();
 
   if (normalizedName.includes("bus")) return "3 7";
   if (normalizedName.includes("jeep")) return "12 7";
+
   return routeId % 2 === 0 ? "8 5" : "2 5";
 }
 
@@ -241,11 +248,14 @@ function RouteViewport({
     if (positions.length === 0) return;
 
     if (positions.length === 1) {
-      map.flyTo(positions[0], 16);
+      map.flyTo(positions[0], 16, {
+        duration: 0.8,
+      });
       return;
     }
 
     const bounds = L.latLngBounds(positions);
+
     map.flyToBounds(bounds, {
       paddingTopLeft: [
         Math.min(700, Math.max(260, map.getSize().x * 0.5)),
@@ -270,13 +280,18 @@ function PlaceViewport({
   position: Coordinates | null;
 }) {
   const map = useMap();
+
   const latitude = position?.[0];
   const longitude = position?.[1];
 
   useEffect(() => {
     if (latitude === undefined || longitude === undefined) return;
 
-    map.flyTo([latitude, longitude], 16, { duration: 0.6 });
+    map.flyTo(
+      [latitude, longitude],
+      16,
+      { duration: 0.6 },
+    );
   }, [map, latitude, longitude]);
 
   return null;
@@ -298,14 +313,21 @@ function PinnedMapViewport({
 
   useEffect(() => {
     if (location) {
-      map.flyTo(location.coordinates, 16, { duration: 0.6 });
+      map.flyTo(
+        location.coordinates,
+        16,
+        { duration: 0.6 },
+      );
     }
   }, [map, location]);
 
   if (!location) return null;
 
   return (
-    <Marker position={location.coordinates} icon={getMapIcon("boarding")}>
+    <Marker
+      position={location.coordinates}
+      icon={getMapIcon("boarding")}
+    >
       <Popup>{location.label}</Popup>
     </Marker>
   );
@@ -342,6 +364,10 @@ export function TransitMapCanvas({
     selectedRouteId,
     selectedRoute,
 
+    // Fare notification focus
+    fareVariantRouteIds,
+    fareVariantFocusReady,
+
     // Journey rendering
     journeyGeometry,
     isJourneyViewActive,
@@ -372,14 +398,19 @@ export function TransitMapCanvas({
   /**
    * These selections have priority over initial GPS centering.
    *
-   * For saved bookmarks and community map navigation, Home also passes
-   * initialLocationCenterEnabled=false to the controller.
+   * Explicit targets include:
+   * - selected places;
+   * - pinned community locations;
+   * - selected routes;
+   * - passenger journey segments;
+   * - fare-variant notification selections.
    */
   const hasExplicitMapTarget = Boolean(
     selectedPlace ||
     pinnedMapLocation ||
     selectedRouteId ||
-    isJourneyViewActive
+    isJourneyViewActive ||
+    fareVariantRouteIds !== null
   );
 
   // ----------------------------------------------------------
@@ -447,29 +478,88 @@ export function TransitMapCanvas({
   // ----------------------------------------------------------
 
   /**
-   * While a passenger journey is active, frame only its segment. During
-   * saved-journey restoration, the segment may not be ready yet; in that
-   * case do not briefly frame the full route.
+   * Viewport priority:
    *
-   * Memoizing this array is important: GPS marker updates rerender this
-   * component, but must not repeatedly trigger RouteViewport.flyToBounds().
+   * 1. Fare-variant notification:
+   *    Frame the union of every eligible route assigned to the affected
+   *    variant. Wait until all its route layers have finished loading.
+   *
+   * 2. Passenger journey:
+   *    Frame only the selected origin-to-destination segment.
+   *
+   * 3. Ordinary route/place selection:
+   *    Frame the eligible route geometry currently being displayed.
+   *
+   * The memoized positions prevent GPS marker updates from repeatedly
+   * triggering Leaflet camera movement.
    */
-  const routeViewportPositions = useMemo(
-    () => {
-      if (isJourneyViewActive) {
-        return journeyGeometry?.positions ?? [];
+  const routeViewportPositions = useMemo(() => {
+    // --------------------------------------------------------
+    // ROAD FARE / PASSENGER DISCOUNT NOTIFICATION
+    // --------------------------------------------------------
+
+    if (fareVariantRouteIds !== null) {
+      // Wait until every affected route has completed loading or failed.
+      if (!fareVariantFocusReady) {
+        return [];
       }
 
-      return eligibleRouteLayers.flatMap(
-        (layer) => layer.geometry?.positions ?? [],
-      );
-    },
-    [
-      isJourneyViewActive,
-      journeyGeometry?.positions,
-      eligibleRouteLayers,
-    ],
-  );
+      const targetRouteIds = new Set(fareVariantRouteIds);
+
+      // Include the geometry of all successfully loaded affected routes.
+      const routePositions = eligibleRouteLayers
+        .filter((layer) => targetRouteIds.has(layer.routeId))
+        .flatMap(
+          (layer) => layer.geometry?.positions ?? [],
+        );
+
+      // Also include all eligible map locations associated with the
+      // affected routes. This keeps the viewport useful if one route's
+      // geometry could not be calculated but its points remain available.
+      const targetPointPositions = visibleMarkerPoints
+        .filter((point) =>
+          point.routes.some(
+            ({ route }) =>
+              targetRouteIds.has(route.id) &&
+              isEligibleMapRoute(route),
+          ),
+        )
+        .map(
+          (point): Coordinates => [
+            point.latitude,
+            point.longitude,
+          ],
+        );
+
+      return [
+        ...routePositions,
+        ...targetPointPositions,
+      ];
+    }
+
+    // --------------------------------------------------------
+    // RAIL FARE / PASSENGER JOURNEY NOTIFICATION
+    // --------------------------------------------------------
+
+    if (isJourneyViewActive) {
+      return journeyGeometry?.positions ?? [];
+    }
+
+    // --------------------------------------------------------
+    // NORMAL ROUTE SELECTION
+    // --------------------------------------------------------
+
+    return eligibleRouteLayers.flatMap(
+      (layer) => layer.geometry?.positions ?? [],
+    );
+  }, [
+    fareVariantRouteIds,
+    fareVariantFocusReady,
+    isJourneyViewActive,
+    journeyGeometry?.positions,
+    eligibleRouteLayers,
+    visibleMarkerPoints,
+  ]);
 
   return (
     <section className="absolute inset-0 z-0 h-full w-full">
@@ -521,7 +611,10 @@ export function TransitMapCanvas({
         <PlaceViewport
           position={
             selectedPlace && isEligibleMapPoint(selectedPlace)
-              ? [selectedPlace.latitude, selectedPlace.longitude]
+              ? [
+                  selectedPlace.latitude,
+                  selectedPlace.longitude,
+                ]
               : null
           }
         />
@@ -538,51 +631,63 @@ export function TransitMapCanvas({
         ================================================== */}
 
         {!isJourneyViewActive &&
-          eligibleRouteLayers.map(({ routeId, route, geometry }) => {
-            const isActive = routeId === Number(selectedRouteId);
-            const dashArray = getRouteDashArray(
-              routeId,
-              route.transport_types.name,
-            );
-            const geometryKey = getRouteGeometryKey(geometry.positions);
+          eligibleRouteLayers.map(
+            ({ routeId, route, geometry }) => {
+              const isActive =
+                routeId === Number(selectedRouteId);
 
-            if (geometry.positions.length < 2) return null;
+              const dashArray = getRouteDashArray(
+                routeId,
+                route.transport_types.name,
+              );
 
-            return (
-              <Fragment key={routeId}>
-                {/* White route outline */}
-                <Polyline
-                  positions={geometry.positions}
-                  pathOptions={{
-                    color: "#ffffff",
-                    weight: isActive ? 11 : 8,
-                    opacity: isActive ? 0.9 : 0.55,
-                  }}
-                />
+              const geometryKey =
+                getRouteGeometryKey(geometry.positions);
 
-                {/* Actual transport route */}
-                <Polyline
-                  positions={geometry.positions}
-                  pathOptions={{
-                    color: route.transport_types.color,
-                    weight: isActive ? 7 : 4,
-                    opacity: isActive ? 1 : 0.7,
-                    dashArray,
-                  }}
-                  eventHandlers={{
-                    click: () =>
-                      handleRouteLineSelect(
-                        getNextOverlappingRouteId(
-                          coincidentRouteIdsByGeometry.get(geometryKey) ?? [routeId],
-                          selectedRouteId ? Number(selectedRouteId) : null,
-                          routeId,
+              if (geometry.positions.length < 2) {
+                return null;
+              }
+
+              return (
+                <Fragment key={routeId}>
+                  {/* White route outline */}
+                  <Polyline
+                    positions={geometry.positions}
+                    pathOptions={{
+                      color: "#ffffff",
+                      weight: isActive ? 11 : 8,
+                      opacity: isActive ? 0.9 : 0.55,
+                    }}
+                  />
+
+                  {/* Actual transport route */}
+                  <Polyline
+                    positions={geometry.positions}
+                    pathOptions={{
+                      color: route.transport_types.color,
+                      weight: isActive ? 7 : 4,
+                      opacity: isActive ? 1 : 0.7,
+                      dashArray,
+                    }}
+                    eventHandlers={{
+                      click: () =>
+                        handleRouteLineSelect(
+                          getNextOverlappingRouteId(
+                            coincidentRouteIdsByGeometry.get(
+                              geometryKey,
+                            ) ?? [routeId],
+                            selectedRouteId
+                              ? Number(selectedRouteId)
+                              : null,
+                            routeId,
+                          ),
                         ),
-                      ),
-                  }}
-                />
-              </Fragment>
-            );
-          })}
+                    }}
+                  />
+                </Fragment>
+              );
+            },
+          )}
 
         {/* ==================================================
             PASSENGER JOURNEY SEGMENT
@@ -590,6 +695,9 @@ export function TransitMapCanvas({
 
             The journey line is extracted from the already-validated selected
             route geometry. It does not request a second OSRM route.
+
+            This is also used by rail-fare notifications to show the exact
+            station-to-station segment affected by the fare update.
         ================================================== */}
 
         {isJourneyViewActive &&
@@ -619,7 +727,7 @@ export function TransitMapCanvas({
           )}
 
         {/* ==================================================
-            ROUTE / JOURNEY VIEWPORT
+            ROUTE / JOURNEY / FARE VARIANT VIEWPORT
         ================================================== */}
 
         {routeViewportPositions.length > 0 && (
@@ -634,7 +742,9 @@ export function TransitMapCanvas({
             - full eligible points when nothing is selected;
             - route-associated points for a route selection;
             - the selected point plus the union of its serving routes for a
-              stop/terminal selection; or
+              stop/terminal selection;
+            - all points associated with the affected variant for fare
+              notifications; or
             - the selected journey route while a passenger journey is active.
 
             The canvas repeats point status checks and filters the route-mode
@@ -660,7 +770,10 @@ export function TransitMapCanvas({
                   point.latitude,
                   point.longitude,
                 ]
-              : [point.latitude, point.longitude];
+              : [
+                  point.latitude,
+                  point.longitude,
+                ];
 
           // ----------------------------------------------------
           // TRANSPORT MODES WITHIN THE ACTIVE ASSOCIATION SCOPE
@@ -691,13 +804,16 @@ export function TransitMapCanvas({
           const markerRouteAssociations =
             activeAssociationIds === null
               ? eligibleAssociations
-              : eligibleAssociations.filter(({ route }) =>
-                  activeAssociationIds.has(route.id),
+              : eligibleAssociations.filter(
+                  ({ route }) =>
+                    activeAssociationIds.has(route.id),
                 );
 
           markerRouteAssociations.forEach(({ route }) => {
             routeModes.set(route.transport_type_id, {
-              vehicleType: getMapVehicleType(route.transport_types.name),
+              vehicleType: getMapVehicleType(
+                route.transport_types.name,
+              ),
               color: route.transport_types.color,
             });
           });
@@ -708,7 +824,9 @@ export function TransitMapCanvas({
           if (modes.length === 0 && point.kind === "stop") {
             modes.push({
               vehicleType:
-                point.stop_type === "train_station" ? "train" : "other",
+                point.stop_type === "train_station"
+                  ? "train"
+                  : "other",
               color: "#2563eb",
             });
           }
@@ -735,9 +853,12 @@ export function TransitMapCanvas({
           // ----------------------------------------------------
 
           const isBoardingMarker =
-            routeStopIndex !== null && routeStopIndex === boardingIndex;
+            routeStopIndex !== null &&
+            routeStopIndex === boardingIndex;
+
           const isDestinationMarker =
-            routeStopIndex !== null && routeStopIndex === destinationIndex;
+            routeStopIndex !== null &&
+            routeStopIndex === destinationIndex;
 
           const terminalMode = modes[0] ?? {
             vehicleType: "other" as const,
@@ -775,14 +896,16 @@ export function TransitMapCanvas({
                     kind: "vehicle" as const,
                   }));
 
-          const offsetStart = -((markerModes.length - 1) * 9) / 2;
+          const offsetStart =
+            -((markerModes.length - 1) * 9) / 2;
 
           // ----------------------------------------------------
           // RENDER MARKERS
           // ----------------------------------------------------
 
           return markerModes.map((mode, modeIndex) => {
-            const displayOffsetX = offsetStart + modeIndex * 9;
+            const displayOffsetX =
+              offsetStart + modeIndex * 9;
 
             const icon =
               mode.kind !== "vehicle" &&
@@ -809,10 +932,14 @@ export function TransitMapCanvas({
                 position={position}
                 icon={icon}
                 alt={`${point.name} ${
-                  mode.kind === "vehicle" ? mode.vehicleType : mode.kind
+                  mode.kind === "vehicle"
+                    ? mode.vehicleType
+                    : mode.kind
                 }`}
                 title={`${point.name} — ${
-                  mode.kind === "vehicle" ? mode.vehicleType : mode.kind
+                  mode.kind === "vehicle"
+                    ? mode.vehicleType
+                    : mode.kind
                 }`}
                 zIndexOffset={isOnSelectedRoute ? 1000 : 500}
                 eventHandlers={{
@@ -845,7 +972,10 @@ export function TransitMapCanvas({
 
           // Recenter using the latest GPS fix.
           // Do not request a new position or restart the watcher.
-          moveToCurrentLocation(leafletMap, latestPosition);
+          moveToCurrentLocation(
+            leafletMap,
+            latestPosition,
+          );
         }}
         className="
           absolute bottom-10 right-4 z-[1000]

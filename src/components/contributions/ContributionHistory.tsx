@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Car } from "lucide-react";
 
 import type {
@@ -9,6 +10,7 @@ interface ContributionHistoryProps {
   contributions: MyContribution[];
   loading: boolean;
   error: string;
+  highlightedContributionKey?: string | null;
 }
 
 function formatDate(date: string) {
@@ -74,7 +76,29 @@ export default function ContributionHistory({
   contributions,
   loading,
   error,
+  highlightedContributionKey = null,
 }: ContributionHistoryProps) {
+  // Scroll only after the requested history item has been rendered.
+  useEffect(() => {
+    if (!highlightedContributionKey || loading || error) {
+      return;
+    }
+
+    const target = document.getElementById(
+      `contribution-${highlightedContributionKey}`
+    );
+
+    target?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [
+    highlightedContributionKey,
+    contributions.length,
+    loading,
+    error,
+  ]);
+
   return (
     <div className="mt-6 flex flex-col gap-3">
       {loading && (
@@ -110,50 +134,72 @@ export default function ContributionHistory({
         </div>
       )}
 
-      {!loading && !error && contributions.map((item) => (
-        <article
-          key={item.key}
-          className="rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
-                {kindLabel(item.kind)}
-              </span>
+      {!loading && !error && contributions.map((item) => {
+        const isHighlighted =
+          item.key === highlightedContributionKey;
 
-              <p className="text-xs text-gray-500">
-                Submitted {formatDate(item.createdAt)}
-              </p>
+        return (
+          <article
+            key={item.key}
+            id={`contribution-${item.key}`}
+            aria-current={isHighlighted ? "true" : undefined}
+            className={[
+              "scroll-mt-28 rounded-xl border bg-white px-5 py-4 shadow-[0_2px_8px_rgba(0,0,0,0.06)] transition-all duration-300",
+              isHighlighted
+                ? "border-[#12395A] ring-2 ring-[#12395A]/20"
+                : "border-gray-200",
+            ].join(" ")}
+          >
+            {isHighlighted && (
+              <div className="mb-3 flex items-center gap-2 rounded-lg bg-[#eef4f8] px-3 py-2 text-xs font-semibold text-[#12395A]">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-[#12395A]"
+                />
+                Opened from notification
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
+                  {kindLabel(item.kind)}
+                </span>
+
+                <p className="text-xs text-gray-500">
+                  Submitted {formatDate(item.createdAt)}
+                </p>
+              </div>
+
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(item.status)}`}
+              >
+                {statusLabel(item.status)}
+              </span>
             </div>
 
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(item.status)}`}
-            >
-              {statusLabel(item.status)}
-            </span>
-          </div>
-
-          <p className="mt-2 break-words text-sm font-semibold text-gray-900">
-            {item.name}
-          </p>
-
-          {item.status === "pending" && (
-            <p className="mt-1 text-xs text-gray-500">
-              Only you and authorized reviewers can see this while it is
-              pending.
+            <p className="mt-2 break-words text-sm font-semibold text-gray-900">
+              {item.name}
             </p>
-          )}
 
-          {(item.status === "rejected" ||
-            item.status === "conflicted" ||
-            item.status === "withdrawn") &&
-            item.note && (
-              <p className="mt-2 text-sm text-gray-600">
-                Review note: {item.note}
+            {item.status === "pending" && (
+              <p className="mt-1 text-xs text-gray-500">
+                Only you and authorized reviewers can see this while it is
+                pending.
               </p>
             )}
-        </article>
-      ))}
+
+            {(item.status === "rejected" ||
+              item.status === "conflicted" ||
+              item.status === "withdrawn") &&
+              item.note && (
+                <p className="mt-2 text-sm text-gray-600">
+                  Review note: {item.note}
+                </p>
+              )}
+          </article>
+        );
+      })}
     </div>
   );
 }

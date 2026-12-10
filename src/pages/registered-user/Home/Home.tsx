@@ -1,3 +1,4 @@
+
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -12,7 +13,12 @@ import {
 } from "@/components/transit-map";
 
 import ProfileDropdown from "@/components/account/profiledropdown";
-import { parseSavedMapSelection } from "@/lib/routeMap";
+
+import {
+  parseFareNotificationMapSelection,
+  parseSavedMapSelection,
+} from "@/lib/routeMap";
+
 import { parseCommunityMapLocation } from "@/lib/communityMapLocation";
 
 import { AppSidebar } from "@/components/sidebar";
@@ -26,6 +32,116 @@ interface HomeProps {
   currentUserId: string | null;
   isAdmin?: boolean;
   onLogout: () => Promise<void>;
+}
+
+interface NotificationShortcut {
+  relatedEntityType?: unknown;
+  relatedEntityId?: unknown;
+  metadata?: unknown;
+}
+
+type ParsedMapSelection = NonNullable<
+  ReturnType<typeof parseSavedMapSelection>
+>;
+
+// ============================================================
+// NOTIFICATION MAP SELECTION HELPERS
+// ============================================================
+
+function isRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function parsePositiveMapTargetId(
+  value: unknown,
+): number | null {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" &&
+          /^[1-9]\d*$/.test(value)
+        ? Number(value)
+        : NaN;
+
+  return Number.isSafeInteger(parsed) && parsed > 0
+    ? parsed
+    : null;
+}
+
+/**
+ * Converts a route, stop, or terminal notification into the
+ * same selection structure already used by saved map items.
+ *
+ * The actual map controller remains responsible for checking
+ * that the requested entity is currently eligible.
+ */
+function parseNotificationMapSelection(
+  state: unknown,
+): ParsedMapSelection | null {
+  if (!isRecord(state)) {
+    return null;
+  }
+
+  const shortcut = state.notificationShortcut;
+
+  if (!isRecord(shortcut)) {
+    return null;
+  }
+
+  const notification =
+    shortcut as NotificationShortcut;
+
+  const metadata = isRecord(notification.metadata)
+    ? notification.metadata
+    : null;
+
+  const rawEntityType =
+    notification.relatedEntityType ??
+    metadata?.entity_type;
+
+  if (typeof rawEntityType !== "string") {
+    return null;
+  }
+
+  const entityType = rawEntityType.trim().toLowerCase();
+
+  if (
+    entityType !== "route" &&
+    entityType !== "stop" &&
+    entityType !== "terminal"
+  ) {
+    return null;
+  }
+
+  let targetId = parsePositiveMapTargetId(
+    notification.relatedEntityId,
+  );
+
+  if (targetId === null && metadata) {
+    targetId = parsePositiveMapTargetId(
+      metadata.entity_id ??
+        metadata.route_id ??
+        metadata.stop_id ??
+        metadata.terminal_id,
+    );
+  }
+
+  if (targetId === null) {
+    return null;
+  }
+
+  return parseSavedMapSelection({
+    savedSelection: {
+      kind: entityType,
+      targetId,
+    },
+  });
 }
 
 // ============================================================
@@ -48,9 +164,19 @@ export default function Home({
   // NAVIGATION STATE
   // ==========================================================
 
-  const savedSelection = parseSavedMapSelection(location.state);
+  const savedSelection = parseSavedMapSelection(
+    location.state,
+  );
 
-  const pinnedLocation = parseCommunityMapLocation(location.state);
+  const pinnedLocation = parseCommunityMapLocation(
+    location.state,
+  );
+
+  const notificationMapSelection =
+    parseNotificationMapSelection(location.state);
+
+  const fareNotificationSelection =
+    parseFareNotificationMapSelection(location.state);
 
   // ----------------------------------------------------------
   // SAVED SELECTION IDENTITY
@@ -69,6 +195,34 @@ export default function Home({
   const savedSelectionAttemptKey = savedSelectionKey
     ? `${location.key}:${savedSelectionKey}`
     : null;
+
+  // ----------------------------------------------------------
+  // NOTIFICATION SELECTION IDENTITY
+  // ----------------------------------------------------------
+
+  const notificationMapSelectionKey =
+    notificationMapSelection
+      ? `${notificationMapSelection.kind}:${notificationMapSelection.targetId}`
+      : null;
+
+  const notificationMapSelectionAttemptKey =
+    notificationMapSelectionKey
+      ? `${location.key}:${notificationMapSelectionKey}`
+      : null;
+
+  // ----------------------------------------------------------
+  // FARE NOTIFICATION IDENTITY
+  // ----------------------------------------------------------
+
+  const fareNotificationSelectionKey =
+    fareNotificationSelection
+      ? JSON.stringify(fareNotificationSelection)
+      : null;
+
+  const fareNotificationAttemptKey =
+    fareNotificationSelectionKey
+      ? `${location.key}:${fareNotificationSelectionKey}`
+      : null;
 
   // ----------------------------------------------------------
   // COMMUNITY LOCATION IDENTITY
@@ -91,19 +245,25 @@ export default function Home({
   // ==========================================================
 
   /**
-   * Initial GPS centering must not override an explicit navigation target.
+   * Initial GPS centering must not override an explicit
+   * navigation target.
    *
    * - Saved bookmark: disabled.
+   * - Route/stop/terminal notification: disabled.
+   * - Fare notification: disabled.
    * - Community map location: disabled.
    * - Ordinary Home navigation: enabled.
    *
-   * useTransitMap captures this preference once per mount, so clearing
-   * React Router state after handling a selection cannot enable GPS
-   * centering again.
+   * useTransitMap captures this preference once per mount.
+   * Clearing router state after selecting a target therefore
+   * cannot unexpectedly enable initial GPS centering.
    */
   const map = useTransitMap(currentUserId, {
     initialLocationCenterEnabled:
-      !savedSelection && !pinnedLocation,
+      !savedSelection &&
+      !notificationMapSelection &&
+      !fareNotificationSelection &&
+      !pinnedLocation,
   });
 
   // ==========================================================
@@ -113,14 +273,26 @@ export default function Home({
   /**
    * The map controller is recreated on each render.
    *
-   * These refs allow navigation effects to use the latest controller
-   * without depending on the entire controller object.
+   * These refs allow navigation effects to use the latest
+   * controller without depending on the entire controller.
    */
   const mapRef = useRef(map);
   mapRef.current = map;
 
   const savedSelectionRef = useRef(savedSelection);
   savedSelectionRef.current = savedSelection;
+
+  const notificationMapSelectionRef = useRef(
+    notificationMapSelection,
+  );
+  notificationMapSelectionRef.current =
+    notificationMapSelection;
+
+  const fareNotificationSelectionRef = useRef(
+    fareNotificationSelection,
+  );
+  fareNotificationSelectionRef.current =
+    fareNotificationSelection;
 
   const pinnedLocationRef = useRef(pinnedLocation);
   pinnedLocationRef.current = pinnedLocation;
@@ -129,9 +301,17 @@ export default function Home({
   // NAVIGATION HANDLING GUARDS
   // ==========================================================
 
-  const handledSavedSelection = useRef<string | null>(null);
+  const handledSavedSelection =
+    useRef<string | null>(null);
 
-  const handledCommunityLocation = useRef<string | null>(null);
+  const handledNotificationMapSelection =
+    useRef<string | null>(null);
+
+  const handledFareNotification =
+    useRef<string | null>(null);
+
+  const handledCommunityLocation =
+    useRef<string | null>(null);
 
   // ==========================================================
   // RESTORE SAVED MAP SELECTION
@@ -143,21 +323,25 @@ export default function Home({
     if (
       !selection ||
       !savedSelectionAttemptKey ||
-      handledSavedSelection.current === savedSelectionAttemptKey ||
+      handledSavedSelection.current ===
+        savedSelectionAttemptKey ||
       map.routesLoading ||
+      map.stopsLoading ||
       map.terminalsLoading
     ) {
       return;
     }
 
-    // Mark this navigation as handled before invoking controller actions.
-    handledSavedSelection.current = savedSelectionAttemptKey;
+    // Mark this navigation as handled before invoking
+    // controller actions.
+    handledSavedSelection.current =
+      savedSelectionAttemptKey;
 
-    // Restore the selected bookmark using the latest map controller.
+    // Restore the selected bookmark using the latest
+    // map controller.
     mapRef.current.handleSavedItemSelect(selection);
 
-    // Consume navigation state so refreshing or rerendering does not
-    // repeatedly restore the same saved selection.
+    // Consume navigation state.
     navigate("/home", {
       replace: true,
       state: null,
@@ -165,6 +349,138 @@ export default function Home({
   }, [
     savedSelectionAttemptKey,
     map.routesLoading,
+    map.stopsLoading,
+    map.terminalsLoading,
+    navigate,
+  ]);
+
+  // ==========================================================
+  // OPEN MAP ENTITY FROM NOTIFICATION
+  // ==========================================================
+
+  useEffect(() => {
+    const selection =
+      notificationMapSelectionRef.current;
+
+    if (
+      !selection ||
+      !notificationMapSelectionAttemptKey ||
+      handledNotificationMapSelection.current ===
+        notificationMapSelectionAttemptKey
+    ) {
+      return;
+    }
+
+    // Existing saved-item navigation takes priority if
+    // navigation state unexpectedly contains both.
+    if (savedSelectionRef.current) {
+      return;
+    }
+
+    // A fare notification is a separate selection type.
+    if (fareNotificationSelectionRef.current) {
+      return;
+    }
+
+    // Wait for the route and point catalogs to finish loading.
+    // The controller validates the requested entity afterward.
+    if (
+      map.routesLoading ||
+      map.stopsLoading ||
+      map.terminalsLoading
+    ) {
+      return;
+    }
+
+    handledNotificationMapSelection.current =
+      notificationMapSelectionAttemptKey;
+
+    // Reuse the existing selection implementation.
+    //
+    // Route:
+    //   Selects the exact route and its route line.
+    //
+    // Stop:
+    //   Opens the exact stop's place details.
+    //
+    // Terminal:
+    //   Opens the exact terminal's place details.
+    //
+    // The map controller rejects unavailable or archived
+    // targets and sets its existing selectionError.
+    mapRef.current.handleSavedItemSelect(selection);
+
+    // Consume the notification state so refreshing or
+    // revisiting the history entry does not select it again.
+    navigate("/home", {
+      replace: true,
+      state: null,
+    });
+  }, [
+    notificationMapSelectionAttemptKey,
+    map.routesLoading,
+    map.stopsLoading,
+    map.terminalsLoading,
+    navigate,
+  ]);
+
+  // ==========================================================
+  // OPEN FARE ITEM FROM NOTIFICATION
+  // ==========================================================
+
+  useEffect(() => {
+    const selection =
+      fareNotificationSelectionRef.current;
+
+    if (
+      !selection ||
+      !fareNotificationAttemptKey ||
+      handledFareNotification.current ===
+        fareNotificationAttemptKey
+    ) {
+      return;
+    }
+
+    // Explicit saved and ordinary route/stop/terminal selections
+    // take priority if navigation state unexpectedly contains more
+    // than one selection type.
+    if (
+      savedSelectionRef.current ||
+      notificationMapSelectionRef.current
+    ) {
+      return;
+    }
+
+    // Wait for all map catalogs before resolving the affected
+    // variant, route, or rail stations.
+    if (
+      map.routesLoading ||
+      map.stopsLoading ||
+      map.terminalsLoading
+    ) {
+      return;
+    }
+
+    handledFareNotification.current =
+      fareNotificationAttemptKey;
+
+    // Road fare and passenger discount notifications focus all
+    // eligible routes assigned to the affected vehicle variant.
+    //
+    // Rail fare notifications select the exact route and the
+    // affected station-to-station journey.
+    mapRef.current.handleFareNotificationSelection(selection);
+
+    // Consume the navigation state so the notification is not
+    // replayed when Home is revisited.
+    navigate("/home", {
+      replace: true,
+      state: null,
+    });
+  }, [
+    fareNotificationAttemptKey,
+    map.routesLoading,
+    map.stopsLoading,
     map.terminalsLoading,
     navigate,
   ]);
@@ -179,20 +495,26 @@ export default function Home({
     if (
       !pinned ||
       !communityLocationAttemptKey ||
-      handledCommunityLocation.current === communityLocationAttemptKey
+      handledCommunityLocation.current ===
+        communityLocationAttemptKey
     ) {
       return;
     }
 
     /**
-     * Saved map selections take priority if navigation state
-     * unexpectedly contains both types of selection.
+     * Other explicit navigation targets take priority if
+     * navigation state unexpectedly contains multiple targets.
      */
-    if (savedSelectionRef.current) {
+    if (
+      savedSelectionRef.current ||
+      notificationMapSelectionRef.current ||
+      fareNotificationSelectionRef.current
+    ) {
       return;
     }
 
-    handledCommunityLocation.current = communityLocationAttemptKey;
+    handledCommunityLocation.current =
+      communityLocationAttemptKey;
 
     mapRef.current.handleCommunityMapLocation(
       pinned.latitude,
@@ -200,7 +522,8 @@ export default function Home({
       pinned.label,
     );
 
-    // Consume the community navigation state after applying the pin.
+    // Consume the community navigation state after applying
+    // the map pin.
     navigate("/home", {
       replace: true,
       state: null,
@@ -224,7 +547,6 @@ export default function Home({
 
   return (
     <main className="relative h-screen w-full overflow-hidden bg-white">
-
       {/* ==================================================
           MAP
       ================================================== */}
@@ -269,7 +591,6 @@ export default function Home({
           lg:left-[250px] lg:gap-5 lg:px-6
         "
       >
-
         {/* SEARCH */}
 
         <TransitMapSearch
@@ -300,7 +621,9 @@ export default function Home({
             sm:gap-3
           "
         >
-          <NotificationBell currentUserId={currentUserId} />
+          <NotificationBell
+            currentUserId={currentUserId}
+          />
 
           <ProfileDropdown
             currentUserId={currentUserId}
@@ -326,11 +649,13 @@ export default function Home({
           lg:w-[min(400px,calc(100vw-300px))]
         "
         renderRouteActions={(route) =>
-          currentUserId && route.created_by === currentUserId ? (
+          currentUserId &&
+          route.created_by === currentUserId ? (
             <button
               type="button"
               onClick={() => {
-                window.location.href = `/contribution?route=${route.id}`;
+                window.location.href =
+                  `/contribution?route=${route.id}`;
               }}
               className="
                 w-full rounded-full border border-gray-800
@@ -343,7 +668,6 @@ export default function Home({
           ) : null
         }
       />
-
     </main>
   );
 }

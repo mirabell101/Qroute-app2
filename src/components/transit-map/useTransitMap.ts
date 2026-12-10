@@ -1,3 +1,4 @@
+
 import {
   useCallback,
   useEffect,
@@ -67,6 +68,7 @@ import {
 } from "@/lib/routeMap";
 
 import type {
+  FareNotificationMapSelection,
   ParsedSavedMapSelection,
   RouteMapIndex,
   RouteMapPoint,
@@ -148,6 +150,11 @@ import type {
 // TYPES
 // ============================================================
 
+interface FareVariantMapFocus {
+  variantId: number;
+  routeIds: number[];
+}
+
 export type LocationStatus =
   | "idle"
   | "loading"
@@ -161,8 +168,8 @@ export interface TransitMapOptions {
    * Controls whether the first successful GPS fix can initially center
    * the map.
    *
-   * Set this to false when Home is opening an explicit saved selection
-   * or community map location.
+   * Set this to false when Home is opening an explicit saved selection,
+   * notification destination, or community map location.
    *
    * This setting is captured once per hook mount.
    */
@@ -369,8 +376,9 @@ export function useTransitMap(
    * Capture this option once per page mount.
    *
    * Home may clear React Router navigation state after restoring a
-   * bookmark or community map location. Capturing this value prevents
-   * that state cleanup from unexpectedly enabling initial GPS centering.
+   * bookmark, notification destination, or community map location.
+   * Capturing this value prevents that state cleanup from unexpectedly
+   * enabling initial GPS centering.
    */
   const initialLocationCenterEnabled = useRef(
     options.initialLocationCenterEnabled ?? true,
@@ -475,13 +483,21 @@ export function useTransitMap(
   const [destinationIndex, setDestinationIndex] = useState<number | null>(null);
 
   // ==========================================================
-  // ROUTE LAYERS
+  // ROUTE LAYERS AND FARE VARIANT FOCUS
   // ==========================================================
 
   const [routeLayers, setRouteLayers] =
     useState<Record<number, RouteLayerState>>({});
+
   const [visibleRouteIds, setVisibleRouteIds] = useState<number[]>([]);
   const [routeLinesVisible, setRouteLinesVisible] = useState(true);
+
+  /**
+   * A road-fare rule or passenger discount applies to every eligible route
+   * assigned to the same transport variant, not just one selected route.
+   */
+  const [fareVariantFocus, setFareVariantFocus] =
+    useState<FareVariantMapFocus | null>(null);
 
   // A route-line click narrows the map to one of the selected place's
   // actual serving routes. Clearing that focus restores the unfiltered map.
@@ -493,8 +509,10 @@ export function useTransitMap(
 
   const [selectedPlacePoint, setSelectedPlacePoint] =
     useState<RouteMapPoint | null>(null);
+
   const [pinnedMapLocation, setPinnedMapLocation] =
     useState<PinnedMapLocation | null>(null);
+
   const [selectionError, setSelectionError] = useState<string | null>(null);
 
   // ==========================================================
@@ -530,7 +548,7 @@ export function useTransitMap(
 
   /**
    * Merge route-associated and independently loaded locations. The data
-   * layer already validates them, and this controller repeats the strict
+   * layer already validates them, and the controller repeats the strict
    * status check as a final boundary before any selection can use a point.
    */
   const mapPoints = useMemo(() => {
@@ -579,6 +597,7 @@ export function useTransitMap(
    * points are scoped correctly while its route details are being restored.
    */
   const currentSelectedRouteNumber = Number(selectedRouteId);
+
   const isPassengerJourneyMapScopeActive =
     (
       pendingSavedJourney.current !== null &&
@@ -599,70 +618,87 @@ export function useTransitMap(
    *
    * - null: no active selection; do not restrict associations.
    * - []: an independent selected location with no serving route.
-   * - [ids]: exact serving route IDs for the current focus.
+   * - [ids]: exact eligible route IDs for the current selection.
    *
-   * A passenger journey and an explicit route-line focus take precedence
-   * over the broader multi-route scope of a selected place.
+   * Priority:
+   * 1. Fare-variant focus.
+   * 2. Passenger journey or explicit route-line focus.
+   * 3. Selected place and its serving routes.
+   * 4. Full map.
    */
-  const displayedAssociationRouteIds = useMemo<DisplayedAssociationRouteIds>(() => {
-    const eligibleRouteIds = new Set(
-      routeMapIndex.routes
-        .filter(isEligibleMapRoute)
-        .map((route) => route.id),
-    );
+  const displayedAssociationRouteIds =
+    useMemo<DisplayedAssociationRouteIds>(() => {
+      const eligibleRouteIds = new Set(
+        routeMapIndex.routes
+          .filter(isEligibleMapRoute)
+          .map((route) => route.id),
+      );
 
-    if (
-      isPassengerJourneyMapScopeActive ||
-      routeLineFocusActive ||
-      (!selectedPlace && Boolean(selectedRouteId))
-    ) {
-      const focusedRouteId = Number(selectedRouteId);
-      return isValidRouteId(focusedRouteId) && eligibleRouteIds.has(focusedRouteId)
-        ? [focusedRouteId]
-        : [];
-    }
+      // Fare rule and passenger discount notifications target every
+      // eligible route assigned to the affected transport variant.
+      if (fareVariantFocus) {
+        return fareVariantFocus.routeIds.filter((routeId) =>
+          eligibleRouteIds.has(routeId),
+        );
+      }
 
-    if (selectedPlace) {
-      return [
-        ...new Set(
-          selectedPlace.routes
-            .filter(({ route }) =>
-              isEligibleMapRoute(route) &&
-              eligibleRouteIds.has(route.id) &&
-              (
-                activeTransportTypeId === null ||
-                route.transport_type_id === activeTransportTypeId
-              ),
-            )
-            .map(({ route }) => route.id),
-        ),
-      ];
-    }
+      if (
+        isPassengerJourneyMapScopeActive ||
+        routeLineFocusActive ||
+        (!selectedPlace && Boolean(selectedRouteId))
+      ) {
+        const focusedRouteId = Number(selectedRouteId);
 
-    return null;
-  }, [
-    routeMapIndex.routes,
-    isPassengerJourneyMapScopeActive,
-    routeLineFocusActive,
-    selectedRouteId,
-    selectedPlace,
-    activeTransportTypeId,
-  ]);
+        return isValidRouteId(focusedRouteId) &&
+          eligibleRouteIds.has(focusedRouteId)
+          ? [focusedRouteId]
+          : [];
+      }
+
+      if (selectedPlace) {
+        return [
+          ...new Set(
+            selectedPlace.routes
+              .filter(
+                ({ route }) =>
+                  isEligibleMapRoute(route) &&
+                  eligibleRouteIds.has(route.id) &&
+                  (
+                    activeTransportTypeId === null ||
+                    route.transport_type_id === activeTransportTypeId
+                  ),
+              )
+              .map(({ route }) => route.id),
+          ),
+        ];
+      }
+
+      return null;
+    }, [
+      routeMapIndex.routes,
+      fareVariantFocus,
+      isPassengerJourneyMapScopeActive,
+      routeLineFocusActive,
+      selectedRouteId,
+      selectedPlace,
+      activeTransportTypeId,
+    ]);
 
   const displayedMapPoints = useMemo(() => {
-    const vehicleFilteredPoints = activeTransportTypeId === null
-      ? mapPoints
-      : mapPoints.filter((point) => {
-          const associatedTypeIds = new Set(
-            point.routes.map(({ route }) => route.transport_type_id),
-          );
+    const vehicleFilteredPoints =
+      activeTransportTypeId === null
+        ? mapPoints
+        : mapPoints.filter((point) => {
+            const associatedTypeIds = new Set(
+              point.routes.map(({ route }) => route.transport_type_id),
+            );
 
-          if (associatedTypeIds.size > 0) {
-            return associatedTypeIds.has(activeTransportTypeId);
-          }
+            if (associatedTypeIds.size > 0) {
+              return associatedTypeIds.has(activeTransportTypeId);
+            }
 
-          return point.transport_type_id === activeTransportTypeId;
-        });
+            return point.transport_type_id === activeTransportTypeId;
+          });
 
     // No selection: retain the complete eligible map-point collection.
     if (displayedAssociationRouteIds === null) {
@@ -692,8 +728,8 @@ export function useTransitMap(
       );
     }
 
-    // A selected stop/terminal displays itself and the union of the actual
-    // locations served by every eligible route associated with that point.
+    // A selected stop/terminal or fare-variant focus displays the union
+    // of all eligible locations served by the focused route IDs.
     return vehicleFilteredPoints.filter(
       (point) =>
         (
@@ -743,8 +779,12 @@ export function useTransitMap(
     : undefined;
 
   const selectedRouteGeometry = selectedRouteLayer?.geometry;
-  const routeDistanceMeters = selectedRouteGeometry?.totalDistanceMeters ?? null;
-  const routeDurationSeconds = selectedRouteGeometry?.durationSeconds ?? null;
+  const routeDistanceMeters =
+    selectedRouteGeometry?.totalDistanceMeters ?? null;
+
+  const routeDurationSeconds =
+    selectedRouteGeometry?.durationSeconds ?? null;
+
   const stopDistances = selectedRouteGeometry?.stopDistances ?? [];
   const stopMapPositions = selectedRouteGeometry?.stopMapPositions ?? [];
   const roadRouteLoading = selectedRouteLayer?.status === "loading";
@@ -784,6 +824,7 @@ export function useTransitMap(
     () =>
       displayedRouteIds.flatMap((routeId) => {
         const layer = routeLayers[routeId];
+
         const indexedRoute = routeMapIndex.routes.find(
           (route) => route.id === routeId,
         );
@@ -826,7 +867,13 @@ export function useTransitMap(
           return [];
         }
 
-        return [{ routeId, route: layer.route, geometry: layer.geometry }];
+        return [
+          {
+            routeId,
+            route: layer.route,
+            geometry: layer.geometry,
+          },
+        ];
       }),
     [
       displayedRouteIds,
@@ -837,12 +884,29 @@ export function useTransitMap(
     ],
   );
 
+  /**
+   * Used by TransitMapCanvas to wait until every route in a fare-variant
+   * notification has either loaded successfully or reached an error state.
+   *
+   * This prevents the map from framing only the first route that finishes
+   * loading while other affected routes are still being calculated.
+   */
+  const fareVariantFocusReady =
+    fareVariantFocus !== null &&
+    fareVariantFocus.routeIds.length > 0 &&
+    fareVariantFocus.routeIds.every((routeId) => {
+      const status = routeLayers[routeId]?.status;
+
+      return status === "ready" || status === "error";
+    });
+
   const coincidentRouteIdsByGeometry = useMemo(() => {
     const groups = new Map<string, number[]>();
 
     displayedRouteLayers.forEach(({ routeId, geometry }) => {
       const key = getRouteGeometryKey(geometry.positions);
       const routeIds = groups.get(key) ?? [];
+
       routeIds.push(routeId);
       groups.set(key, routeIds);
     });
@@ -851,7 +915,10 @@ export function useTransitMap(
   }, [displayedRouteLayers]);
 
   const displayedRoutePositions = useMemo(
-    () => displayedRouteLayers.flatMap((layer) => layer.geometry?.positions ?? []),
+    () =>
+      displayedRouteLayers.flatMap(
+        (layer) => layer.geometry?.positions ?? [],
+      ),
     [displayedRouteLayers],
   );
 
@@ -866,6 +933,7 @@ export function useTransitMap(
     selectedPlacePoint,
     boardingIndex,
     destinationIndex,
+    fareVariantFocus,
   });
 
   mapRefreshSnapshotRef.current = {
@@ -875,15 +943,19 @@ export function useTransitMap(
     selectedPlacePoint,
     boardingIndex,
     destinationIndex,
+    fareVariantFocus,
   };
 
   // ==========================================================
   // FARE CONFIGURATION
   // ==========================================================
 
-  const [fareOption, setFareOption] = useState<TransportFareOption | null>(null);
+  const [fareOption, setFareOption] =
+    useState<TransportFareOption | null>(null);
+
   const [fareOptionLoading, setFareOptionLoading] = useState(false);
   const [fareOptionError, setFareOptionError] = useState<string | null>(null);
+
   const [railFare, setRailFare] = useState<RailFare | null>(null);
   const [railFareLoading, setRailFareLoading] = useState(false);
   const [railFareError, setRailFareError] = useState<string | null>(null);
@@ -898,6 +970,7 @@ export function useTransitMap(
    */
   const [pointImages, setPointImages] =
     useState<Record<string, PointImage[]>>({});
+
   const [photoSelectionEvent, setPhotoSelectionEvent] =
     useState<PhotoPointSelectionEvent | null>(null);
 
@@ -929,9 +1002,11 @@ export function useTransitMap(
     });
 
     const pointKey = `${point.kind}-${point.ref_id}`;
+
     if (requestedPointImageKeys.current.has(pointKey)) return;
 
     requestedPointImageKeys.current.add(pointKey);
+
     const requestGeneration = pointImageRequestGeneration.current;
     const terminalIds = point.kind === "terminal" ? [point.ref_id] : [];
     const stopIds = point.kind === "stop" ? [point.ref_id] : [];
@@ -953,11 +1028,15 @@ export function useTransitMap(
   };
 
   const refreshPointImageSession = useCallback(async (
-    replacement?: { previous: RouteMapPoint; next: RouteMapPoint },
+    replacement?: {
+      previous: RouteMapPoint;
+      next: RouteMapPoint;
+    },
   ) => {
     const previousKey = replacement
       ? `${replacement.previous.kind}-${replacement.previous.ref_id}`
       : null;
+
     const nextKey = replacement
       ? `${replacement.next.kind}-${replacement.next.ref_id}`
       : null;
@@ -966,7 +1045,10 @@ export function useTransitMap(
       key === previousKey && nextKey ? nextKey : key,
     );
 
-    if (nextKey && !galleryKeys.includes(nextKey)) galleryKeys.push(nextKey);
+    if (nextKey && !galleryKeys.includes(nextKey)) {
+      galleryKeys.push(nextKey);
+    }
+
     requestedPointImageKeys.current = new Set(galleryKeys);
 
     if (
@@ -979,6 +1061,7 @@ export function useTransitMap(
       )
     ) {
       photoSelectionSequence.current += 1;
+
       setPhotoSelectionEvent((current) =>
         current &&
         current.place.kind === replacement.previous.kind &&
@@ -1007,6 +1090,7 @@ export function useTransitMap(
 
       const kind = key.slice(0, separator);
       const id = Number(key.slice(separator + 1));
+
       if (!isValidRouteId(id)) continue;
 
       if (kind === "terminal") terminalIds.push(id);
@@ -1017,12 +1101,15 @@ export function useTransitMap(
 
     setPointImages((current) => {
       const next = { ...current };
+
       galleryKeys.forEach((key) => delete next[key]);
+
       return next;
     });
 
     try {
       const images = await getPointImages(terminalIds, stopIds);
+
       if (requestGeneration !== pointImageRequestGeneration.current) return;
 
       setPointImages((current) => ({
@@ -1136,6 +1223,7 @@ export function useTransitMap(
   const loadRouteLayer = useCallback(
     (routeId: number): Promise<LoadedRouteLayer> => {
       const cached = routeLayerCache.current.get(routeId);
+
       if (cached) return cached;
 
       setRouteLayers((current) => ({
@@ -1148,12 +1236,16 @@ export function useTransitMap(
       }));
 
       let request!: Promise<LoadedRouteLayer>;
+
       request = (async (): Promise<LoadedRouteLayer> => {
         const route = await getRouteDetails(routeId, currentUserId);
 
         // A map refresh can invalidate a request while it is in flight.
         if (routeLayerCache.current.get(routeId) !== request) {
-          return { route, geometry: null };
+          return {
+            route,
+            geometry: null,
+          };
         }
 
         if (!isEligibleMapRoute(route)) {
@@ -1172,7 +1264,10 @@ export function useTransitMap(
           const geometry = await getRouteGeometry(route);
 
           if (routeLayerCache.current.get(routeId) !== request) {
-            return { route, geometry: null };
+            return {
+              route,
+              geometry: null,
+            };
           }
 
           setRouteLayers((current) => ({
@@ -1184,10 +1279,16 @@ export function useTransitMap(
             },
           }));
 
-          return { route, geometry };
+          return {
+            route,
+            geometry,
+          };
         } catch (error: unknown) {
           if (routeLayerCache.current.get(routeId) !== request) {
-            return { route, geometry: null };
+            return {
+              route,
+              geometry: null,
+            };
           }
 
           setRouteLayers((current) => ({
@@ -1203,7 +1304,11 @@ export function useTransitMap(
           }));
 
           routeLayerCache.current.delete(routeId);
-          return { route, geometry: null };
+
+          return {
+            route,
+            geometry: null,
+          };
         }
       })();
 
@@ -1213,6 +1318,7 @@ export function useTransitMap(
         if (routeLayerCache.current.get(routeId) !== request) return;
 
         routeLayerCache.current.delete(routeId);
+
         setRouteLayers((current) => ({
           ...current,
           [routeId]: {
@@ -1242,6 +1348,7 @@ export function useTransitMap(
           .filter(isEligibleMapRoute)
           .map((route) => route.id),
       );
+
       const uniqueIds = [...new Set(routeIds)].filter((routeId) =>
         eligibleRouteIds.has(routeId),
       );
@@ -1257,6 +1364,25 @@ export function useTransitMap(
   );
 
   // ==========================================================
+  // RELEASE FARE VARIANT FOCUS
+  // ==========================================================
+
+  /**
+   * A normal map interaction takes over from a fare-variant notification.
+   *
+   * Clear the variant-specific visible route list as well as the focus.
+   * Otherwise those old route IDs could remain visible after the focus
+   * has been removed.
+   */
+  const releaseFareVariantFocus = () => {
+    if (!fareVariantFocus) return;
+
+    setFareVariantFocus(null);
+    setVisibleRouteIds([]);
+    setRouteLinesVisible(false);
+  };
+
+  // ==========================================================
   // LIVE MAP DATA REFRESH
   // ==========================================================
 
@@ -1270,6 +1396,7 @@ export function useTransitMap(
     }
 
     mapRefreshInFlight.current = true;
+
     setStopsLoading(true);
     setTerminalsLoading(true);
     setRoutesLoading(true);
@@ -1277,19 +1404,24 @@ export function useTransitMap(
     try {
       // The data-service caches are useful between unrelated reads, but a
       // map-sync event must not reuse a pre-archive/pre-conversion response.
-      // Invalidate all four shared caches before loading the same snapshot.
+      // Invalidate all shared map caches before loading the same snapshot.
       invalidateStopsCache();
       invalidateTerminalsCache();
       invalidateRouteMapIndexCache();
       invalidatePublicMapDataCache();
 
-      const [nextStops, nextTerminals, nextRouteMapIndex] = await Promise.all([
+      const [
+        nextStops,
+        nextTerminals,
+        nextRouteMapIndex,
+      ] = await Promise.all([
         getStops(currentUserId),
         getTerminals(currentUserId),
         getRouteMapIndex(currentUserId),
       ]);
 
       const snapshot = mapRefreshSnapshotRef.current;
+
       const nextMapPoints = mergeMapLocations(
         nextRouteMapIndex,
         nextStops,
@@ -1297,26 +1429,80 @@ export function useTransitMap(
       ).filter(isEligibleMapPoint);
 
       const selectedRouteNumber = Number(snapshot.selectedRouteId);
+
       const hasSelectedRouteNumber =
-        isValidRouteId(selectedRouteNumber) && Boolean(snapshot.selectedRouteId);
+        isValidRouteId(selectedRouteNumber) &&
+        Boolean(snapshot.selectedRouteId);
+
       const nextEligibleRouteIds = new Set(
         nextRouteMapIndex.routes
           .filter(isEligibleMapRoute)
           .map((route) => route.id),
       );
+
+      // ------------------------------------------------------
+      // RESTORE ACTIVE FARE VARIANT FOCUS
+      // ------------------------------------------------------
+
+      const activeFareVariantId =
+        snapshot.fareVariantFocus?.variantId ?? null;
+
+      const refreshedFareVariantFocus =
+        activeFareVariantId === null
+          ? null
+          : {
+              variantId: activeFareVariantId,
+              routeIds: nextRouteMapIndex.routes
+                .filter(
+                  (route) =>
+                    isEligibleMapRoute(route) &&
+                    route.transport_variant_id === activeFareVariantId,
+                )
+                .map((route) => route.id),
+            };
+
+      if (snapshot.fareVariantFocus) {
+        if (
+          refreshedFareVariantFocus &&
+          refreshedFareVariantFocus.routeIds.length > 0
+        ) {
+          setFareVariantFocus(refreshedFareVariantFocus);
+          setVisibleRouteIds(refreshedFareVariantFocus.routeIds);
+          setRouteLinesVisible(true);
+        } else {
+          setFareVariantFocus(null);
+          setVisibleRouteIds([]);
+          setRouteLinesVisible(false);
+
+          setSelectionError(
+            "The affected vehicle variant no longer has any eligible routes on the map.",
+          );
+        }
+      }
+
       const selectedRouteStillEligible =
-        !hasSelectedRouteNumber || nextEligibleRouteIds.has(selectedRouteNumber);
+        !hasSelectedRouteNumber ||
+        nextEligibleRouteIds.has(selectedRouteNumber);
+
+      // ------------------------------------------------------
+      // PRESERVE PASSENGER JOURNEY ENDPOINTS
+      // ------------------------------------------------------
 
       // Preserve passenger journey endpoints by exact location identity.
       // Conversion restoration keeps its existing same-name/near-coordinate
       // fallback, but map association filtering never uses either attribute.
       if (hasSelectedRouteNumber && selectedRouteStillEligible) {
         const pendingJourney = pendingSavedJourney.current;
-        if (!pendingJourney || pendingJourney.routeId !== selectedRouteNumber) {
+
+        if (
+          !pendingJourney ||
+          pendingJourney.routeId !== selectedRouteNumber
+        ) {
           const boardingPoint =
             snapshot.boardingIndex === null
               ? null
               : snapshot.selectedRouteStops[snapshot.boardingIndex] ?? null;
+
           const destinationPoint =
             snapshot.destinationIndex === null
               ? null
@@ -1334,6 +1520,7 @@ export function useTransitMap(
               nextMapPoints,
               selectedRouteNumber,
             );
+
             const refreshedDestinationPoint = findRefreshedMapPoint(
               {
                 kind: destinationPoint.kind,
@@ -1353,13 +1540,19 @@ export function useTransitMap(
                 id: refreshedBoardingPoint?.ref_id ?? boardingPoint.ref_id,
               },
               destination: {
-                kind: refreshedDestinationPoint?.kind ?? destinationPoint.kind,
-                id: refreshedDestinationPoint?.ref_id ?? destinationPoint.ref_id,
+                kind:
+                  refreshedDestinationPoint?.kind ??
+                  destinationPoint.kind,
+                id:
+                  refreshedDestinationPoint?.ref_id ??
+                  destinationPoint.ref_id,
               },
             };
+
             pendingBoardingPoint.current = null;
           } else if (boardingPoint || destinationPoint) {
             const point = boardingPoint ?? destinationPoint;
+
             const refreshedPoint = findRefreshedMapPoint(
               {
                 kind: point!.kind,
@@ -1371,10 +1564,12 @@ export function useTransitMap(
               nextMapPoints,
               selectedRouteNumber,
             );
+
             pendingBoardingPoint.current = {
               kind: refreshedPoint?.kind ?? point!.kind,
               ref_id: refreshedPoint?.ref_id ?? point!.ref_id,
             };
+
             pendingSavedJourney.current = null;
           } else if (
             pendingJourney &&
@@ -1386,12 +1581,21 @@ export function useTransitMap(
         }
       }
 
+      // ------------------------------------------------------
+      // APPLY REFRESHED MAP DATA
+      // ------------------------------------------------------
+
       setStops(nextStops);
       setTerminals(nextTerminals);
       setRouteMapIndex(nextRouteMapIndex);
+
       setStopError(null);
       setTerminalError(null);
       setRouteMapError(null);
+
+      // ------------------------------------------------------
+      // RELEASE A ROUTE THAT IS NO LONGER ELIGIBLE
+      // ------------------------------------------------------
 
       // If the selected route became inactive, deleted, or otherwise
       // disappeared from the eligible route index, release the stale route
@@ -1399,16 +1603,25 @@ export function useTransitMap(
       if (hasSelectedRouteNumber && !selectedRouteStillEligible) {
         pendingBoardingPoint.current = null;
         pendingSavedJourney.current = null;
+
         setRouteLineFocusActive(false);
         setSelectedRouteId("");
         setBoardingIndex(null);
         setDestinationIndex(null);
-        const survivingVisibleRouteIds = snapshot.visibleRouteIds.filter((routeId) =>
-          nextEligibleRouteIds.has(routeId),
-        );
+
+        const survivingVisibleRouteIds = snapshot.fareVariantFocus
+          ? refreshedFareVariantFocus?.routeIds ?? []
+          : snapshot.visibleRouteIds.filter((routeId) =>
+              nextEligibleRouteIds.has(routeId),
+            );
+
         setVisibleRouteIds(survivingVisibleRouteIds);
         setRouteLinesVisible(survivingVisibleRouteIds.length > 0);
       }
+
+      // ------------------------------------------------------
+      // REBIND SELECTED PLACE AFTER CONVERSION
+      // ------------------------------------------------------
 
       // Rebind selected details to the replacement point after conversion.
       // If no eligible point remains, close the stale details and gallery.
@@ -1423,13 +1636,17 @@ export function useTransitMap(
 
         if (refreshedPlace) {
           setSelectedPlacePoint(refreshedPlace);
+
           const changedIdentity =
             refreshedPlace.kind !== snapshot.selectedPlacePoint.kind ||
             refreshedPlace.ref_id !== snapshot.selectedPlacePoint.ref_id;
 
           void refreshPointImageSession(
             changedIdentity
-              ? { previous: snapshot.selectedPlacePoint, next: refreshedPlace }
+              ? {
+                  previous: snapshot.selectedPlacePoint,
+                  next: refreshedPlace,
+                }
               : undefined,
           );
         } else {
@@ -1440,29 +1657,51 @@ export function useTransitMap(
         void refreshPointImageSession();
       }
 
-      // Invalidate cached route layers that were visible or selected. Also
-      // evict any cached layer whose route is no longer eligible.
+      // ------------------------------------------------------
+      // INVALIDATE AND RELOAD ROUTE LAYERS
+      // ------------------------------------------------------
+
+      // When a fare-variant focus is active, reload the refreshed variant
+      // route IDs only. Do not keep displaying routes that were previously
+      // assigned to the variant but no longer are.
+      const visibleRouteIdsToReload = snapshot.fareVariantFocus
+        ? refreshedFareVariantFocus?.routeIds ?? []
+        : snapshot.visibleRouteIds.filter((routeId) =>
+            nextEligibleRouteIds.has(routeId),
+          );
+
       const routeIdsToReload = new Set<number>([
-        ...snapshot.visibleRouteIds.filter((routeId) =>
-          nextEligibleRouteIds.has(routeId),
-        ),
+        ...visibleRouteIdsToReload,
         ...(hasSelectedRouteNumber && selectedRouteStillEligible
           ? [selectedRouteNumber]
           : []),
       ]);
 
+      // Remove cached requests for routes that are no longer eligible.
       for (const cachedRouteId of routeLayerCache.current.keys()) {
         if (!nextEligibleRouteIds.has(cachedRouteId)) {
           routeLayerCache.current.delete(cachedRouteId);
         }
       }
 
+      // Force fresh details and geometry for every route in the active scope.
+      routeIdsToReload.forEach((routeId) => {
+        routeLayerCache.current.delete(routeId);
+      });
+
       setRouteLayers((current) => {
         const next = { ...current };
-        routeIdsToReload.forEach((routeId) => delete next[routeId]);
+
+        routeIdsToReload.forEach((routeId) => {
+          delete next[routeId];
+        });
+
         for (const routeId of Object.keys(next).map(Number)) {
-          if (!nextEligibleRouteIds.has(routeId)) delete next[routeId];
+          if (!nextEligibleRouteIds.has(routeId)) {
+            delete next[routeId];
+          }
         }
+
         return next;
       });
 
@@ -1483,16 +1722,20 @@ export function useTransitMap(
         error instanceof Error
           ? error.message
           : "Unable to synchronize the transit map.";
+
       setRouteMapError(message);
+
       console.error("QRoute live map refresh failed:", error);
     } finally {
       setStopsLoading(false);
       setTerminalsLoading(false);
       setRoutesLoading(false);
+
       mapRefreshInFlight.current = false;
 
       if (mapRefreshQueued.current) {
         mapRefreshQueued.current = false;
+
         window.setTimeout(() => {
           void refreshMapData();
         }, 250);
@@ -1530,11 +1773,17 @@ export function useTransitMap(
 
         if (active) {
           setTransportTypes(
-            (data ?? []).map((type: { id: number; name: string; color: string }) => ({
-              id: type.id,
-              name: type.name,
-              color: type.color,
-            })),
+            (data ?? []).map(
+              (type: {
+                id: number;
+                name: string;
+                color: string;
+              }) => ({
+                id: type.id,
+                name: type.name,
+                color: type.color,
+              }),
+            ),
           );
         }
       } catch (error: unknown) {
@@ -1545,6 +1794,7 @@ export function useTransitMap(
 
           routeMapIndex.routes.forEach((route) => {
             if (!isEligibleMapRoute(route)) return;
+
             fallback.set(route.transport_type_id, {
               id: route.transport_type_id,
               name: route.transport_types.name,
@@ -1552,7 +1802,9 @@ export function useTransitMap(
             });
           });
 
-          const addPointFallbackType = (record: PointTransportMetadata) => {
+          const addPointFallbackType = (
+            record: PointTransportMetadata,
+          ) => {
             const transportTypeId = record.transport_type_id;
             const transportType = record.transport_types;
 
@@ -1573,6 +1825,7 @@ export function useTransitMap(
           (stops as unknown as PointTransportMetadata[]).forEach(
             addPointFallbackType,
           );
+
           (terminals as unknown as PointTransportMetadata[]).forEach(
             addPointFallbackType,
           );
@@ -1584,11 +1837,14 @@ export function useTransitMap(
           );
         }
       } finally {
-        if (active) setTransportTypesLoading(false);
+        if (active) {
+          setTransportTypesLoading(false);
+        }
       }
     }
 
     void loadTransportTypes();
+
     return () => {
       active = false;
     };
@@ -1604,7 +1860,10 @@ export function useTransitMap(
 
     const scheduleRefresh = () => {
       if (disposed) return;
-      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+
+      if (refreshTimer !== null) {
+        window.clearTimeout(refreshTimer);
+      }
 
       // Debounce row-level notifications from a single proposal transaction.
       refreshTimer = window.setTimeout(() => {
@@ -1616,21 +1875,39 @@ export function useTransitMap(
     const unsubscribe = subscribeToMapSync(
       () => scheduleRefresh(),
       (status) => {
-        setMapSyncStatus(status === "SUBSCRIBED" ? "connected" : "disconnected");
-        if (status === "SUBSCRIBED") scheduleRefresh();
+        setMapSyncStatus(
+          status === "SUBSCRIBED" ? "connected" : "disconnected",
+        );
+
+        if (status === "SUBSCRIBED") {
+          scheduleRefresh();
+        }
       },
     );
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") scheduleRefresh();
+      if (document.visibilityState === "visible") {
+        scheduleRefresh();
+      }
     };
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange,
+    );
 
     return () => {
       disposed = true;
-      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+
+      if (refreshTimer !== null) {
+        window.clearTimeout(refreshTimer);
+      }
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange,
+      );
+
       unsubscribe();
     };
   }, [refreshMapData]);
@@ -1647,12 +1924,16 @@ export function useTransitMap(
       setSelectedRouteStops([]);
       setBoardingIndex(null);
       setDestinationIndex(null);
+
       setFareOption(null);
       setRailFare(null);
+
       setFareOptionError(null);
       setFareOptionLoading(false);
+
       setRailFareError(null);
       setRailFareLoading(false);
+
       setRouteError(null);
       setRouteStopsLoading(false);
 
@@ -1663,6 +1944,7 @@ export function useTransitMap(
       }
 
       const requestedRouteId = Number(selectedRouteId);
+
       if (!isValidRouteId(requestedRouteId)) {
         setSelectedRouteId("");
         return;
@@ -1671,7 +1953,9 @@ export function useTransitMap(
       setRouteStopsLoading(true);
 
       try {
-        const { route: details } = await loadRouteLayer(requestedRouteId);
+        const { route: details } =
+          await loadRouteLayer(requestedRouteId);
+
         if (!active) return;
 
         if (!isEligibleMapRoute(details)) {
@@ -1683,6 +1967,7 @@ export function useTransitMap(
 
         // Restore a saved passenger journey.
         const pendingJourney = pendingSavedJourney.current;
+
         if (pendingJourney && pendingJourney.routeId === details.id) {
           pendingSavedJourney.current = null;
           pendingBoardingPoint.current = null;
@@ -1691,6 +1976,7 @@ export function useTransitMap(
             details.route_stops,
             toRoutePointReference(pendingJourney.origin),
           );
+
           const destinationIndex = findRouteStopIndex(
             details.route_stops,
             toRoutePointReference(pendingJourney.destination),
@@ -1703,6 +1989,7 @@ export function useTransitMap(
           ) {
             setBoardingIndex(null);
             setDestinationIndex(null);
+
             setSelectionError(
               "The saved journey's origin or destination is no longer available on this route.",
             );
@@ -1717,16 +2004,24 @@ export function useTransitMap(
           pendingBoardingPoint.current = null;
 
           if (pendingPoint) {
-            const index = findRouteStopIndex(details.route_stops, pendingPoint);
-            if (index !== null) setBoardingIndex(index);
+            const index = findRouteStopIndex(
+              details.route_stops,
+              pendingPoint,
+            );
+
+            if (index !== null) {
+              setBoardingIndex(index);
+            }
           }
         }
       } catch (error: unknown) {
         if (active) {
           pendingBoardingPoint.current = null;
+
           if (pendingSavedJourney.current?.routeId === requestedRouteId) {
             pendingSavedJourney.current = null;
           }
+
           setRouteError(
             error instanceof Error
               ? error.message
@@ -1734,15 +2029,22 @@ export function useTransitMap(
           );
         }
       } finally {
-        if (active) setRouteStopsLoading(false);
+        if (active) {
+          setRouteStopsLoading(false);
+        }
       }
     }
 
     void loadSelectedRoute();
+
     return () => {
       active = false;
     };
-  }, [loadRouteLayer, selectedRouteId, selectedRouteLoadVersion]);
+  }, [
+    loadRouteLayer,
+    selectedRouteId,
+    selectedRouteLoadVersion,
+  ]);
 
   // ==========================================================
   // LOAD ASSIGNED VEHICLE FARE CONFIGURATION
@@ -1761,12 +2063,16 @@ export function useTransitMap(
       }
 
       setFareOptionLoading(true);
+
       try {
         const option = await getRouteFareOption(
           selectedRoute.transport_variants.id,
           currentUserId,
         );
-        if (active) setFareOption(option);
+
+        if (active) {
+          setFareOption(option);
+        }
       } catch (error: unknown) {
         if (active) {
           setFareOptionError(
@@ -1776,11 +2082,14 @@ export function useTransitMap(
           );
         }
       } finally {
-        if (active) setFareOptionLoading(false);
+        if (active) {
+          setFareOptionLoading(false);
+        }
       }
     }
 
     void loadFareOption();
+
     return () => {
       active = false;
     };
@@ -1809,18 +2118,24 @@ export function useTransitMap(
       setRailFareError(null);
       setRailFareLoading(false);
 
-      if (boardingIndex === null || destinationIndex === null) return;
+      if (boardingIndex === null || destinationIndex === null) {
+        return;
+      }
 
       const board = selectedRouteStops[boardingIndex];
       const alight = selectedRouteStops[destinationIndex];
+
       if (!board || !alight) return;
 
       if (board.kind !== "stop" || alight.kind !== "stop") {
-        setRailFareError("Rail fares are only available between stations.");
+        setRailFareError(
+          "Rail fares are only available between stations.",
+        );
         return;
       }
 
       setRailFareLoading(true);
+
       try {
         const fare = await getRailFare(
           selectedRoute.id,
@@ -1828,7 +2143,10 @@ export function useTransitMap(
           alight.ref_id,
           currentUserId,
         );
-        if (active) setRailFare(fare);
+
+        if (active) {
+          setRailFare(fare);
+        }
       } catch (error: unknown) {
         if (active) {
           setRailFareError(
@@ -1838,11 +2156,14 @@ export function useTransitMap(
           );
         }
       } finally {
-        if (active) setRailFareLoading(false);
+        if (active) {
+          setRailFareLoading(false);
+        }
       }
     }
 
     void loadRailFare();
+
     return () => {
       active = false;
     };
@@ -1858,14 +2179,21 @@ export function useTransitMap(
   // DERIVED ROUTE DISPLAY VALUES
   // ==========================================================
 
-  const routeColor = selectedRoute?.transport_types.color ?? "#2563eb";
-  const isRailRoute = selectedRoute?.transport_variants.fare_model === "matrix";
+  const routeColor =
+    selectedRoute?.transport_types.color ?? "#2563eb";
+
+  const isRailRoute =
+    selectedRoute?.transport_variants.fare_model === "matrix";
+
   const originName = selectedRouteStops[0]?.name;
-  const destinationName = selectedRouteStops[selectedRouteStops.length - 1]?.name;
+
+  const destinationName =
+    selectedRouteStops[selectedRouteStops.length - 1]?.name;
 
   const selectedPlaceImages = selectedPlace
     ? pointImages[`${selectedPlace.kind}-${selectedPlace.ref_id}`] ?? []
     : [];
+
   const selectedPlaceImage = selectedPlaceImages[0];
 
   // ==========================================================
@@ -1873,9 +2201,14 @@ export function useTransitMap(
   // ==========================================================
 
   const boardingStop =
-    boardingIndex !== null ? selectedRouteStops[boardingIndex] : null;
+    boardingIndex !== null
+      ? selectedRouteStops[boardingIndex]
+      : null;
+
   const destinationStop =
-    destinationIndex !== null ? selectedRouteStops[destinationIndex] : null;
+    destinationIndex !== null
+      ? selectedRouteStops[destinationIndex]
+      : null;
 
   const hasTripSegment =
     !!selectedRoute &&
@@ -1891,6 +2224,7 @@ export function useTransitMap(
   // ==========================================================
 
   const loadedSelectedRoute = selectedRouteLayer?.route;
+
   const selectedLayerMatchesRoute =
     !!selectedRoute &&
     isEligibleMapRoute(selectedRoute) &&
@@ -1928,24 +2262,32 @@ export function useTransitMap(
     hasTripSegment || pendingSavedJourney.current !== null;
 
   const journeyGeometryError =
-    !hasTripSegment || !selectedLayerMatchesRoute || !selectedRouteLayer
+    !hasTripSegment ||
+    !selectedLayerMatchesRoute ||
+    !selectedRouteLayer
       ? null
       : selectedRouteLayer.status === "loading"
         ? null
         : selectedRouteLayer.status === "error"
-          ? selectedRouteLayer.error ?? "Unable to load the journey geometry."
+          ? selectedRouteLayer.error ??
+            "Unable to load the journey geometry."
           : !journeyGeometry
             ? "Unable to extract the journey segment. Check the selected endpoints and snapped waypoints."
             : null;
 
-  const tripDurationSeconds = journeyGeometry?.durationSeconds ?? null;
+  const tripDurationSeconds =
+    journeyGeometry?.durationSeconds ?? null;
 
   // ==========================================================
   // TRIP DISTANCE
   // ==========================================================
 
   const tripDistanceMeters = hasTripSegment
-    ? getTripDistanceMeters(stopDistances, boardingIndex, destinationIndex)
+    ? getTripDistanceMeters(
+        stopDistances,
+        boardingIndex,
+        destinationIndex,
+      )
     : null;
 
   // ==========================================================
@@ -1954,13 +2296,18 @@ export function useTransitMap(
 
   const fareOptionEstimates =
     hasTripSegment && tripDistanceMeters !== null && fareOption
-      ? calculateFareOptionEstimates([fareOption], tripDistanceMeters)
+      ? calculateFareOptionEstimates(
+          [fareOption],
+          tripDistanceMeters,
+        )
       : [];
 
   const fareCards = buildFareCards(
     fareOptionEstimates,
     railFare,
-    isRailRoute ? selectedRoute?.transport_variants.id ?? null : null,
+    isRailRoute
+      ? selectedRoute?.transport_variants.id ?? null
+      : null,
   );
 
   // ==========================================================
@@ -1969,9 +2316,13 @@ export function useTransitMap(
 
   const handleTripStop = (index: number) => {
     const selection = selectTripStop(
-      { boardingIndex, destinationIndex },
+      {
+        boardingIndex,
+        destinationIndex,
+      },
       index,
     );
+
     setBoardingIndex(selection.boardingIndex);
     setDestinationIndex(selection.destinationIndex);
   };
@@ -1986,6 +2337,7 @@ export function useTransitMap(
    */
   const handleRouteListPick = (index: number) => {
     const routeStop = selectedRouteStops[index];
+
     if (!routeStop) return;
 
     const mapPoint = mapPoints.find(
@@ -1996,6 +2348,8 @@ export function useTransitMap(
     );
 
     if (mapPoint) {
+      releaseFareVariantFocus();
+
       recordPhotoPointSelection(mapPoint, "route-list");
       setSelectedPlacePoint(mapPoint);
       setSelectionError(null);
@@ -2018,15 +2372,19 @@ export function useTransitMap(
   // ==========================================================
 
   const clearTrip = () => {
+    releaseFareVariantFocus();
+
     pendingBoardingPoint.current = null;
     pendingSavedJourney.current = null;
+
     setBoardingIndex(null);
     setDestinationIndex(null);
 
     // Keep the active route/place focus. Clearing the passenger endpoints
     // must not reveal unrelated routes or hide the route serving the place.
     setRouteLinesVisible(
-      Boolean(selectedRouteId) || Boolean(selectedPlace?.routes.length),
+      Boolean(selectedRouteId) ||
+      Boolean(selectedPlace?.routes.length),
     );
   };
 
@@ -2035,8 +2393,11 @@ export function useTransitMap(
   // ==========================================================
 
   const clearSelectedRoute = () => {
+    releaseFareVariantFocus();
+
     pendingBoardingPoint.current = null;
     pendingSavedJourney.current = null;
+
     setBoardingIndex(null);
     setDestinationIndex(null);
 
@@ -2044,6 +2405,7 @@ export function useTransitMap(
     setVisibleRouteIds([]);
     setRouteLinesVisible(false);
     setSelectedRouteId("");
+
     clearPhotoSession();
     setSelectedPlacePoint(null);
   };
@@ -2060,13 +2422,18 @@ export function useTransitMap(
       return;
     }
 
+    // A manual vehicle-filter choice supersedes a fare-variant focus.
+    releaseFareVariantFocus();
+
     setActiveTransportTypeId(transportTypeId);
     setSelectionError(null);
 
     const selectedRouteCatalogEntry = routeMapIndex.routes.find(
       (route) =>
-        route.id === Number(selectedRouteId) && isEligibleMapRoute(route),
+        route.id === Number(selectedRouteId) &&
+        isEligibleMapRoute(route),
     );
+
     const selectedRouteTypeId =
       selectedRouteCatalogEntry?.transport_type_id ?? null;
 
@@ -2077,6 +2444,7 @@ export function useTransitMap(
     ) {
       pendingBoardingPoint.current = null;
       pendingSavedJourney.current = null;
+
       setBoardingIndex(null);
       setDestinationIndex(null);
 
@@ -2095,7 +2463,9 @@ export function useTransitMap(
       );
 
       const associatedTypeIds = new Set(
-        selectedPoint?.routes.map(({ route }) => route.transport_type_id) ?? [],
+        selectedPoint?.routes.map(
+          ({ route }) => route.transport_type_id,
+        ) ?? [],
       );
 
       const selectedPointMatches = selectedPoint
@@ -2130,13 +2500,20 @@ export function useTransitMap(
     );
 
     if (!currentPoint) {
-      setSelectionError("This location is no longer available on the map.");
+      setSelectionError(
+        "This location is no longer available on the map.",
+      );
       return;
     }
 
-    // A manual location selection supersedes pending saved-journey restoration.
+    // A manual location selection supersedes pending saved-journey and
+    // fare-variant focus.
+    releaseFareVariantFocus();
+
     pendingSavedJourney.current = null;
+
     setSelectionError(null);
+
     recordPhotoPointSelection(currentPoint, "map");
     setSelectedPlacePoint(currentPoint);
 
@@ -2159,12 +2536,18 @@ export function useTransitMap(
     // If the selected route is already loaded and actually serves this point,
     // preserve the existing passenger boarding/destination interaction.
     if (selectedRoute && isEligibleMapRoute(selectedRoute)) {
-      const routeStopIndex = findRouteStopIndex(selectedRouteStops, currentPoint);
+      const routeStopIndex = findRouteStopIndex(
+        selectedRouteStops,
+        currentPoint,
+      );
 
       if (routeStopIndex !== null) {
         if (
           isRepeatedBoardingPoint(
-            { boardingIndex, destinationIndex },
+            {
+              boardingIndex,
+              destinationIndex,
+            },
             routeStopIndex,
           )
         ) {
@@ -2180,6 +2563,7 @@ export function useTransitMap(
       // route and select the new point's unique serving route, if there is one.
       pendingBoardingPoint.current = null;
       pendingSavedJourney.current = null;
+
       setBoardingIndex(null);
       setDestinationIndex(null);
       setSelectedRouteId("");
@@ -2188,6 +2572,7 @@ export function useTransitMap(
     // The route has been selected but its detail request is still loading.
     if (selectedRouteId && !selectedRoute) {
       const activeRouteId = Number(selectedRouteId);
+
       const belongsToLoadingRoute = currentPoint.routes.some(
         ({ route }) => route.id === activeRouteId,
       );
@@ -2197,12 +2582,14 @@ export function useTransitMap(
           kind: currentPoint.kind,
           ref_id: currentPoint.ref_id,
         };
+
         setSelectedRouteLoadVersion((version) => version + 1);
         return;
       }
 
       pendingBoardingPoint.current = null;
       pendingSavedJourney.current = null;
+
       setBoardingIndex(null);
       setDestinationIndex(null);
       setSelectedRouteId("");
@@ -2211,12 +2598,14 @@ export function useTransitMap(
     // Automatically select only a unique serving route. Multiple serving
     // routes remain visible together until the passenger chooses a line.
     const uniqueRoute = getUniqueServingRoute(currentPoint);
+
     if (!uniqueRoute || !isEligibleMapRoute(uniqueRoute)) return;
 
     pendingBoardingPoint.current = {
       kind: currentPoint.kind,
       ref_id: currentPoint.ref_id,
     };
+
     setSelectedRouteId(String(uniqueRoute.id));
   };
 
@@ -2229,6 +2618,9 @@ export function useTransitMap(
     longitude: number,
     label: string,
   ) => {
+    // A community pin becomes the active map destination.
+    releaseFareVariantFocus();
+
     setPinnedMapLocation({
       coordinates: [latitude, longitude],
       label,
@@ -2245,13 +2637,22 @@ export function useTransitMap(
 
   const handleRouteLineSelect = (routeId: number) => {
     const eligibleRoute = routeMapIndex.routes.find(
-      (route) => route.id === routeId && isEligibleMapRoute(route),
+      (route) =>
+        route.id === routeId &&
+        isEligibleMapRoute(route),
     );
+
     if (!eligibleRoute) return;
+
+    // A manual route-line choice supersedes a fare-variant focus.
+    releaseFareVariantFocus();
 
     const nextRouteId = String(routeId);
 
-    if (selectedRouteId === nextRouteId && routeLineFocusActive) {
+    if (
+      selectedRouteId === nextRouteId &&
+      routeLineFocusActive
+    ) {
       setSelectionError(null);
       clearSelectedRoute();
       return;
@@ -2259,6 +2660,7 @@ export function useTransitMap(
 
     pendingSavedJourney.current = null;
     pendingBoardingPoint.current = null;
+
     setSelectionError(null);
     setRouteLineFocusActive(true);
     setRouteLinesVisible(true);
@@ -2287,23 +2689,32 @@ export function useTransitMap(
 
     if (result.kind === "route") {
       const currentRoute = routeMapIndex.routes.find(
-        (route) => route.id === result.route.id && isEligibleMapRoute(route),
+        (route) =>
+          route.id === result.route.id &&
+          isEligibleMapRoute(route),
       );
 
       if (!currentRoute) {
-        setSelectionError("This route is no longer available on the map.");
+        setSelectionError(
+          "This route is no longer available on the map.",
+        );
         return;
       }
 
+      releaseFareVariantFocus();
+
       pendingBoardingPoint.current = null;
+
       clearPhotoSession();
       setSelectedPlacePoint(null);
       setRouteLineFocusActive(false);
 
       loadVisibleRouteLayers([currentRoute.id]);
+
       setBoardingIndex(null);
       setDestinationIndex(null);
       setSelectedRouteId(String(currentRoute.id));
+
       return;
     }
 
@@ -2314,7 +2725,9 @@ export function useTransitMap(
   // SEARCH RESULT SELECTION
   // ==========================================================
 
-  const handleSearchResultSelect = (result: RouteMapSearchResult) => {
+  const handleSearchResultSelect = (
+    result: RouteMapSearchResult,
+  ) => {
     applySearchResultSelection(result, "search");
   };
 
@@ -2334,15 +2747,26 @@ export function useTransitMap(
 
     if (!result) {
       pendingSavedJourney.current = null;
-      setSelectionError("This item is no longer available on the map.");
+
+      setSelectionError(
+        "This item is no longer available on the map.",
+      );
+
       return false;
     }
+
+    // A valid saved-item selection supersedes fare-variant focus.
+    releaseFareVariantFocus();
 
     // Journey bookmark.
     if (selection.bookmarkType === "journey") {
       if (result.kind !== "route" || !selection.journey) {
         pendingSavedJourney.current = null;
-        setSelectionError("This saved journey contains invalid route information.");
+
+        setSelectionError(
+          "This saved journey contains invalid route information.",
+        );
+
         return false;
       }
 
@@ -2361,7 +2785,9 @@ export function useTransitMap(
 
         return (
           point?.routes.some(
-            ({ route }) => route.id === routeId && isEligibleMapRoute(route),
+            ({ route }) =>
+              route.id === routeId &&
+              isEligibleMapRoute(route),
           ) ?? false
         );
       };
@@ -2371,9 +2797,11 @@ export function useTransitMap(
         !endpointBelongsToRoute(destination)
       ) {
         pendingSavedJourney.current = null;
+
         setSelectionError(
           "One or both saved journey endpoints are no longer served by this route.",
         );
+
         return false;
       }
 
@@ -2381,10 +2809,13 @@ export function useTransitMap(
       setSearchQuery("");
       setShowSearchResults(false);
       setActiveSearchIndex(0);
+
       clearPhotoSession();
       setSelectedPlacePoint(null);
+
       pendingBoardingPoint.current = null;
       setRouteLineFocusActive(false);
+
       loadVisibleRouteLayers([routeId]);
 
       const originReference = toRoutePointReference(origin);
@@ -2399,12 +2830,14 @@ export function useTransitMap(
           selectedRouteStops,
           originReference,
         );
+
         const destinationIndex = findRouteStopIndex(
           selectedRouteStops,
           destinationReference,
         );
 
         pendingSavedJourney.current = null;
+
         if (
           originIndex === null ||
           destinationIndex === null ||
@@ -2412,29 +2845,208 @@ export function useTransitMap(
         ) {
           setBoardingIndex(null);
           setDestinationIndex(null);
+
           setSelectionError(
             "The saved journey's endpoints could not be matched to the selected route.",
           );
+
           return false;
         }
 
         setBoardingIndex(originIndex);
         setDestinationIndex(destinationIndex);
+
         return true;
       }
 
-      pendingSavedJourney.current = { routeId, origin, destination };
+      pendingSavedJourney.current = {
+        routeId,
+        origin,
+        destination,
+      };
+
       setSelectedRouteLoadVersion((version) => version + 1);
+
       const targetRouteId = String(routeId);
+
       if (selectedRouteId !== targetRouteId) {
         setSelectedRouteId(targetRouteId);
       }
+
       return true;
     }
 
     // Whole route, stop, or terminal bookmark.
     pendingSavedJourney.current = null;
+
     applySearchResultSelection(result, "restore");
+
+    return true;
+  };
+
+  // ==========================================================
+  // FARE NOTIFICATION MAP SELECTION
+  // ==========================================================
+
+  const handleFareNotificationSelection = (
+    selection: FareNotificationMapSelection,
+  ): boolean => {
+    // A fare notification supersedes the previous map selection.
+    pendingBoardingPoint.current = null;
+    pendingSavedJourney.current = null;
+
+    setFareVariantFocus(null);
+
+    setActiveTransportTypeId(null);
+    setSelectedPlacePoint(null);
+    setPinnedMapLocation(null);
+
+    setRouteLineFocusActive(false);
+    setVisibleRouteIds([]);
+    setRouteLinesVisible(false);
+
+    setSelectedRouteId("");
+    setBoardingIndex(null);
+    setDestinationIndex(null);
+
+    setSelectionError(null);
+
+    setSearchQuery("");
+    setShowSearchResults(false);
+    setActiveSearchIndex(0);
+
+    clearPhotoSession();
+
+    // --------------------------------------------------------
+    // ROAD FARE / PASSENGER DISCOUNT
+    // --------------------------------------------------------
+
+    if (selection.kind === "variant") {
+      const routeIds = routeMapIndex.routes
+        .filter(
+          (route) =>
+            isEligibleMapRoute(route) &&
+            route.transport_variant_id === selection.variantId,
+        )
+        .map((route) => route.id);
+
+      if (routeIds.length === 0) {
+        setSelectionError(
+          "No eligible routes using the affected vehicle variant are currently available on the map.",
+        );
+
+        return false;
+      }
+
+      setFareVariantFocus({
+        variantId: selection.variantId,
+        routeIds,
+      });
+
+      // Draw every eligible route assigned to this variant.
+      loadVisibleRouteLayers(routeIds);
+
+      return true;
+    }
+
+    // --------------------------------------------------------
+    // RAIL FARE
+    // --------------------------------------------------------
+
+    const route = routeMapIndex.routes.find(
+      (item) =>
+        item.id === selection.routeId &&
+        isEligibleMapRoute(item),
+    );
+
+    if (!route) {
+      setSelectionError(
+        "The route affected by this rail fare update is no longer available on the map.",
+      );
+
+      return false;
+    }
+
+    const routeStations = mapPoints.filter(
+      (point) =>
+        point.kind === "stop" &&
+        point.stop_type === "train_station" &&
+        isEligibleMapPoint(point) &&
+        point.routes.some(
+          ({ route: associatedRoute }) =>
+            associatedRoute.id === route.id &&
+            isEligibleMapRoute(associatedRoute),
+        ),
+    );
+
+    const findAffectedStation = (
+      stopId: number | null,
+      stationName: string | null,
+    ): RouteMapPoint | null => {
+      const matches = routeStations.filter((point) => {
+        if (stopId !== null) {
+          return point.ref_id === stopId;
+        }
+
+        return (
+          stationName !== null &&
+          normalizedPointName(point.name) ===
+            normalizedPointName(stationName)
+        );
+      });
+
+      // Do not guess when a station name is duplicated on the route.
+      return matches.length === 1 ? matches[0] : null;
+    };
+
+    const originPoint = findAffectedStation(
+      selection.originStopId,
+      selection.originStation,
+    );
+
+    const destinationPoint = findAffectedStation(
+      selection.destinationStopId,
+      selection.destinationStation,
+    );
+
+    if (!originPoint || !destinationPoint) {
+      setSelectionError(
+        "The affected rail stations could not be uniquely matched to active stations on this route.",
+      );
+
+      return false;
+    }
+
+    if (originPoint.ref_id === destinationPoint.ref_id) {
+      setSelectionError(
+        "The rail fare notification does not identify two different stations.",
+      );
+
+      return false;
+    }
+
+    // Reuse the passenger-journey restoration flow. It loads the exact
+    // route, resolves the two station indexes, draws the affected segment,
+    // and loads the fare for that station pair.
+    pendingSavedJourney.current = {
+      routeId: route.id,
+      origin: {
+        kind: "stop",
+        id: originPoint.ref_id,
+      },
+      destination: {
+        kind: "stop",
+        id: destinationPoint.ref_id,
+      },
+    };
+
+    pendingBoardingPoint.current = null;
+
+    loadVisibleRouteLayers([route.id]);
+
+    setSelectedRouteId(String(route.id));
+    setSelectedRouteLoadVersion((version) => version + 1);
+
     return true;
   };
 
@@ -2451,13 +3063,17 @@ export function useTransitMap(
     // boarding point, and destination.
     if (isJourneyViewActive) return;
 
+    releaseFareVariantFocus();
+
     // Outside a complete journey, closing place details clears the temporary
     // place/route focus and returns all eligible map points to the map.
     pendingBoardingPoint.current = null;
     pendingSavedJourney.current = null;
+
     setBoardingIndex(null);
     setDestinationIndex(null);
     setSelectedRouteId("");
+
     setRouteLineFocusActive(false);
     setVisibleRouteIds([]);
     setRouteLinesVisible(false);
@@ -2467,7 +3083,9 @@ export function useTransitMap(
   // KEYBOARD SEARCH
   // ==========================================================
 
-  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const handleSearchKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+  ) => {
     if (event.key === "Escape") {
       setShowSearchResults(false);
       return;
@@ -2477,17 +3095,22 @@ export function useTransitMap(
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
+
       setActiveSearchIndex((index) =>
         index >= searchResults.length - 1 ? 0 : index + 1,
       );
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
+
       setActiveSearchIndex((index) =>
         index <= 0 ? searchResults.length - 1 : index - 1,
       );
     } else if (event.key === "Enter") {
       event.preventDefault();
-      handleSearchResultSelect(searchResults[activeSearchIndex]);
+
+      handleSearchResultSelect(
+        searchResults[activeSearchIndex],
+      );
     }
   };
 
@@ -2503,10 +3126,14 @@ export function useTransitMap(
     if (index === boardingIndex) {
       return getEndpointMapIcon("boarding", vehicleType);
     }
+
     if (index === destinationIndex) {
       return getEndpointMapIcon("destination", vehicleType);
     }
-    if (stop.kind === "terminal") return getMapIcon("terminal");
+
+    if (stop.kind === "terminal") {
+      return getMapIcon("terminal");
+    }
 
     return stop.stop_type === "train_station"
       ? getMapIcon("train_station", routeColor)
@@ -2561,6 +3188,10 @@ export function useTransitMap(
     displayedRoutePositions,
     coincidentRouteIdsByGeometry,
     stopMapPositions,
+
+    // Fare notification map focus
+    fareVariantRouteIds: fareVariantFocus?.routeIds ?? null,
+    fareVariantFocusReady,
 
     // Route selection
     selectedRouteId,
@@ -2619,6 +3250,7 @@ export function useTransitMap(
     handleRouteLineSelect,
     handleSearchResultSelect,
     handleSavedItemSelect,
+    handleFareNotificationSelection,
     handleSearchKeyDown,
     handleListPick: handleTripStop,
     clearTrip,

@@ -3,9 +3,34 @@ import type { Stop } from "./stops";
 import type { Terminal } from "./terminals";
 import type { SavedJourneyEndpoint, SavedKind } from "./savedItems";
 
+
 // ============================================================
 // TYPES
 // ============================================================
+export interface RouteMapRoute {
+  id: number;
+  name: string;
+  transport_type_id: number;
+  transport_variant_id?: number | null;
+  is_active: boolean;
+  is_deleted: boolean;
+  transport_types: {
+    name: string;
+    color: string;
+  };
+}
+
+export interface RouteMapRouteRecord extends RouteMapRoute {
+  transport_variants?: {
+    id: number;
+  } | null;
+  route_stops: {
+    route_id: number;
+    stop_order: number;
+    terminals: RouteMapRawPoint | null;
+    stops: RouteMapRawPoint | null;
+  }[];
+}
 
 export interface RouteMapRoute {
   id: number;
@@ -81,6 +106,201 @@ export type RouteMapSearchResult =
       point: RouteMapPoint;
     };
 
+    export type FareNotificationMapSelection =
+  | {
+      kind: "variant";
+      variantId: number;
+    }
+  | {
+      kind: "rail";
+      routeId: number;
+      originStopId: number | null;
+      destinationStopId: number | null;
+      originStation: string | null;
+      destinationStation: string | null;
+    };
+    function readPositiveId(value: unknown): number | null {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : NaN;
+
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function readFirstPositiveId(
+  record: Record<string, unknown>,
+  keys: string[],
+): number | null {
+  for (const key of keys) {
+    const value = readPositiveId(record[key]);
+    if (value !== null) return value;
+  }
+
+  return null;
+}
+
+function readFirstNonEmptyString(
+  record: Record<string, unknown>,
+  keys: string[],
+): string | null {
+  for (const key of keys) {
+    const value = record[key];
+
+    if (typeof value === "string" && value.trim() !== "") {
+      return value.trim();
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Reads the fare information carried by a registered-user notification.
+ *
+ * Road fares and passenger discounts identify a transport variant.
+ * Rail fares identify a route and its affected station pair.
+ */
+export function parseFareNotificationMapSelection(
+  state: unknown,
+): FareNotificationMapSelection | null {
+  if (!isRecord(state) || !isRecord(state.notificationShortcut)) {
+    return null;
+  }
+
+  const shortcut = state.notificationShortcut;
+
+  const metadata = isRecord(shortcut.metadata)
+    ? shortcut.metadata
+    : {};
+
+  const details = isRecord(metadata.fare_details)
+    ? metadata.fare_details
+    : isRecord(metadata.fareDetails)
+      ? metadata.fareDetails
+      : metadata;
+
+  const relatedEntityType =
+    typeof shortcut.relatedEntityType === "string"
+      ? shortcut.relatedEntityType.toLowerCase()
+      : "";
+
+  const notificationType =
+    typeof shortcut.notificationType === "string"
+      ? shortcut.notificationType.toLowerCase()
+      : "";
+
+  const category =
+    typeof shortcut.category === "string"
+      ? shortcut.category.toLowerCase()
+      : "";
+
+  const typeSignal = [
+    relatedEntityType,
+    notificationType,
+    category,
+  ].join(" ");
+
+  const variantId = readFirstPositiveId(details, [
+    "variant_id",
+    "transport_variant_id",
+    "variantId",
+    "transportVariantId",
+  ]);
+
+  const routeId = readFirstPositiveId(details, [
+    "route_id",
+    "routeId",
+  ]);
+
+  const originStopId = readFirstPositiveId(details, [
+    "from_stop_id",
+    "origin_stop_id",
+    "from_station_id",
+    "origin_station_id",
+    "fromStopId",
+    "originStopId",
+  ]);
+
+  const destinationStopId = readFirstPositiveId(details, [
+    "to_stop_id",
+    "destination_stop_id",
+    "to_station_id",
+    "destination_station_id",
+    "toStopId",
+    "destinationStopId",
+  ]);
+
+  const originStation = readFirstNonEmptyString(details, [
+    "from_station",
+    "from_station_name",
+    "origin_station",
+    "origin_station_name",
+    "fromStation",
+    "originStation",
+  ]);
+
+  const destinationStation = readFirstNonEmptyString(details, [
+    "to_station",
+    "to_station_name",
+    "destination_station",
+    "destination_station_name",
+    "toStation",
+    "destinationStation",
+  ]);
+
+  const hasOrigin =
+    originStopId !== null || originStation !== null;
+
+  const hasDestination =
+    destinationStopId !== null || destinationStation !== null;
+
+  const isRailNotification =
+    typeSignal.includes("rail") ||
+    (
+      routeId !== null &&
+      hasOrigin &&
+      hasDestination
+    );
+
+  if (isRailNotification) {
+    if (
+      routeId === null ||
+      !hasOrigin ||
+      !hasDestination ||
+      (
+        originStopId !== null &&
+        destinationStopId !== null &&
+        originStopId === destinationStopId
+      )
+    ) {
+      return null;
+    }
+
+    return {
+      kind: "rail",
+      routeId,
+      originStopId,
+      destinationStopId,
+      originStation,
+      destinationStation,
+    };
+  }
+
+  const isFareNotification =
+    typeSignal.includes("fare");
+
+  if (isFareNotification && variantId !== null) {
+    return {
+      kind: "variant",
+      variantId,
+    };
+  }
+
+  return null;
+}
 // ============================================================
 // SAVED MAP SELECTION TYPES
 // ============================================================
@@ -435,23 +655,29 @@ export function buildRouteMapIndex(
     // requires at least two eligible coordinates.
     .filter((record) => record.route_stops.length > 0);
 
-  const routes: RouteMapRoute[] = eligibleRecords.map(
-    ({
-      id,
-      name,
-      transport_type_id,
-      is_active,
-      is_deleted,
-      transport_types,
-    }) => ({
-      id,
-      name,
-      transport_type_id,
-      is_active,
-      is_deleted,
-      transport_types,
-    }),
-  );
+  const routes: RouteMapRoute[] = eligibleRecords.map((record) => {
+    const rawVariantId =
+      record.transport_variant_id ??
+      record.transport_variants?.id ??
+      null;
+
+    const transportVariantId =
+      typeof rawVariantId === "number" &&
+      Number.isSafeInteger(rawVariantId) &&
+      rawVariantId > 0
+        ? rawVariantId
+        : null;
+
+    return {
+      id: record.id,
+      name: record.name,
+      transport_type_id: record.transport_type_id,
+      transport_variant_id: transportVariantId,
+      is_active: record.is_active,
+      is_deleted: record.is_deleted,
+      transport_types: record.transport_types,
+    };
+  });
 
   const routesById = new Map(routes.map((route) => [route.id, route]));
   const pointsByKey = new Map<string, RouteMapPoint>();

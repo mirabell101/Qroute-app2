@@ -11,7 +11,7 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import {useLocation,useNavigate,} from "react-router-dom";
 import { CommunityPostMap } from "@/components/map/CommunityPostMap";
 import PageHeader from "@/components/map-layout/PageHeader";
 import AccountAvatar from "@/components/account/AccountAvatar";
@@ -73,7 +73,79 @@ type Target = "start" | "destination";
 type PendingPhoto = { file: File; name: string; dataUrl: string };
 
 const MAX_PHOTOS = 5;
+// ============================================================
+// NOTIFICATION SHORTCUT TYPES
+// ============================================================
 
+interface CommunityNotificationShortcut {
+  relatedEntityType?: unknown;
+  relatedEntityId?: unknown;
+  metadata?: unknown;
+}
+
+// ============================================================
+// NOTIFICATION SHORTCUT HELPERS
+// ============================================================
+
+function isRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+/**
+ * Reads the target community post ID from React Router state.
+ *
+ * The notification's relatedEntityId is the community post ID.
+ * Metadata is retained as a fallback for older notification rows.
+ */
+function getNotificationCommunityPostId(
+  state: unknown,
+): string | null {
+  if (!isRecord(state)) {
+    return null;
+  }
+
+  const shortcut = state.notificationShortcut as
+    | CommunityNotificationShortcut
+    | undefined;
+
+  if (!shortcut || !isRecord(shortcut)) {
+    return null;
+  }
+
+  if (
+    typeof shortcut.relatedEntityType !== "string" ||
+    shortcut.relatedEntityType.trim().toLowerCase() !==
+      "community_post"
+  ) {
+    return null;
+  }
+
+  if (
+    typeof shortcut.relatedEntityId === "string" &&
+    shortcut.relatedEntityId.trim()
+  ) {
+    return shortcut.relatedEntityId.trim();
+  }
+
+  if (!isRecord(shortcut.metadata)) {
+    return null;
+  }
+
+  const metadataPostId =
+    shortcut.metadata.post_id ??
+    shortcut.metadata.postId;
+
+  return typeof metadataPostId === "string" &&
+    metadataPostId.trim()
+    ? metadataPostId.trim()
+    : null;
+}
 const formatDate = (value: string) =>
   new Date(value).toLocaleString("en-PH", {
     dateStyle: "medium",
@@ -161,6 +233,10 @@ export default function Community({
   onLogout,
 }: CommunityProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const notificationPostIdFromState =
+    getNotificationCommunityPostId(location.state);
   const { account, userId: profileUserId } = useAccountProfile();
   const profileAccount = profileUserId === currentUserId ? account : null;
   const [posts, setPosts] = useState<CommunityPost[]>([]);
@@ -178,6 +254,28 @@ export default function Community({
   const [locations, setLocations] = useState<ExistingPoint[]>([]);
   const [transportTypes, setTransportTypes] = useState<TransportTypeOption[]>([]);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  // ============================================================
+  // NOTIFICATION POST SHORTCUT STATE
+  // ============================================================
+
+  const [notificationPost, setNotificationPost] =
+    useState<CommunityPost | null>(null);
+
+  const [notificationPostId, setNotificationPostId] =
+    useState<string | null>(null);
+
+  const [notificationPostLoading, setNotificationPostLoading] =
+    useState(false);
+
+  const [notificationPostError, setNotificationPostError] =
+    useState("");
+
+  const notificationPostRef = useRef<CommunityPost | null>(null);
+
+  const activeNotificationPostIdRef =
+    useRef<string | null>(null);
+
+  const notificationPostRequestRef = useRef(0);
   const [mapRecenterRequests, setMapRecenterRequests] = useState<Record<string, number>>({});
   const [feedFilter, setFeedFilter] = useState<FeedFilter>("Public Feed");
   const [comments, setComments] = useState<Record<string, CommunityComment[]>>({});
@@ -334,7 +432,9 @@ export default function Community({
       setSelectedPostId((current) =>
         current && nextPosts.some((post) => post.id === current)
           ? current
-          : nextPosts[0]?.id ?? null,
+          : activeNotificationPostIdRef.current ??
+            nextPosts[0]?.id ??
+            null,
       );
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load community posts.");
@@ -386,7 +486,166 @@ export default function Community({
       });
     return () => { active = false; };
   }, [feedFilter, currentUserId]);
+// ============================================================
+// OPEN COMMUNITY POST FROM NOTIFICATION
+// ============================================================
 
+useEffect(() => {
+  const requestedPostId = notificationPostIdFromState;
+
+  if (!requestedPostId) {
+    return;
+  }
+
+  let active = true;
+
+  const requestVersion =
+    ++notificationPostRequestRef.current;
+
+  activeNotificationPostIdRef.current = requestedPostId;
+
+  setNotificationPostId(requestedPostId);
+  setNotificationPost(null);
+  notificationPostRef.current = null;
+
+  setNotificationPostError("");
+  setNotificationPostLoading(true);
+
+  setSelectedPostId(requestedPostId);
+
+  // The post detail request supplies its own comments.
+  setCommentsOpen((previous) => ({
+    ...previous,
+    [requestedPostId]: true,
+  }));
+
+  const consumeShortcut = () => {
+    navigate(
+      `${location.pathname}${location.search}${location.hash}`,
+      {
+        replace: true,
+        state: null,
+      },
+    );
+  };
+
+  if (!currentUserId) {
+    setNotificationPostError(
+      "Sign in to open this Community post.",
+    );
+
+    setNotificationPostLoading(false);
+    consumeShortcut();
+
+    return () => {
+      active = false;
+    };
+  }
+
+  void getCommunityPost(
+    requestedPostId,
+    currentUserId,
+  )
+    .then(({ post, comments: postComments }) => {
+      if (
+        !active ||
+        requestVersion !== notificationPostRequestRef.current
+      ) {
+        return;
+      }
+
+      if (post.id !== requestedPostId) {
+        throw new Error("The returned Community post did not match the requested post.");
+      }
+
+      // Keep the exact notification target available even when it
+      // is older than the normal feed limit or hidden from the feed.
+      notificationPostRef.current = post;
+      setNotificationPost(post);
+
+      setPosts((previous) => {
+        const alreadyExists = previous.some(
+          (item) => item.id === post.id,
+        );
+
+        if (alreadyExists) {
+          return previous.map((item) =>
+            item.id === post.id ? post : item,
+          );
+        }
+
+        return [post, ...previous];
+      });
+
+      setSelectedPostId(post.id);
+
+      // Reuse the existing comment merge logic and avoid
+      // replacing comments that arrived through realtime.
+      mergeCommunityComments(
+        post.id,
+        postComments,
+      );
+
+      setCommentsOpen((previous) => ({
+        ...previous,
+        [post.id]: true,
+      }));
+
+      // Hidden posts are available in the owner's My Posts view.
+      // The server remains responsible for deciding whether the
+      // signed-in user is allowed to retrieve the hidden post.
+      if (
+        post.is_hidden &&
+        post.author_id === currentUserId
+      ) {
+        setFeedFilter("My Posts");
+      }
+    })
+    .catch((loadError: unknown) => {
+      if (
+        !active ||
+        requestVersion !== notificationPostRequestRef.current
+      ) {
+        return;
+      }
+
+      console.warn(
+        "Unable to open Community notification post:",
+        loadError,
+      );
+
+      setNotificationPostError(
+        "This post is no longer available in your Community view. It may have been hidden or removed, or your account may not have permission to view it.",
+      );
+    })
+    .finally(() => {
+      if (
+        !active ||
+        requestVersion !== notificationPostRequestRef.current
+      ) {
+        return;
+      }
+
+      setNotificationPostLoading(false);
+
+      // Consume the shortcut after the request finishes. This
+      // prevents the same navigation state from reopening it
+      // when the user refreshes or revisits this history entry.
+      consumeShortcut();
+    });
+
+  return () => {
+    active = false;
+  };
+}, [
+  notificationPostIdFromState,
+  currentUserId,
+  navigate,
+  location.pathname,
+  location.search,
+  location.hash,
+  mergeCommunityComments,
+]);
   useEffect(() => {
     let active = true;
     if (!currentUserId) return;
@@ -543,7 +802,9 @@ export default function Community({
       setSelectedPostId((current) =>
         current && freshPosts.some((post) => post.id === current)
           ? current
-          : freshPosts[0]?.id ?? null,
+          : activeNotificationPostIdRef.current ??
+            freshPosts[0]?.id ??
+            null,
       );
 
       const votesByPost = new Map(ownVotes.map((vote) => [vote.post_id, vote.vote_type]));
@@ -679,11 +940,64 @@ export default function Community({
     getVoteRevision,
   ]);
 
-  // The API already applies the selected scope and visibility rules.
-  const visiblePosts = posts;
-  const selectedPost = visiblePosts.find((post) => post.id === selectedPostId)
-    ?? visiblePosts[0]
-    ?? null;
+// ============================================================
+// VISIBLE POSTS
+// ============================================================
+
+// Keep the notification target visible even when it is outside
+// the normal feed limit or absent from the current feed response.
+const visiblePosts = useMemo(() => {
+  if (
+    !notificationPost ||
+    posts.some((post) => post.id === notificationPost.id)
+  ) {
+    return posts;
+  }
+
+  return [
+    notificationPost,
+    ...posts,
+  ];
+}, [
+  posts,
+  notificationPost,
+]);
+
+const selectedPost =
+  visiblePosts.find(
+    (post) => post.id === selectedPostId,
+  ) ??
+  visiblePosts[0] ??
+  null;
+
+// ============================================================
+// SCROLL TO NOTIFICATION POST
+// ============================================================
+
+useEffect(() => {
+  if (
+    loading ||
+    !notificationPostId ||
+    !notificationPost ||
+    notificationPost.id !== notificationPostId
+  ) {
+    return;
+  }
+
+  const target = document.getElementById(
+    `community-post-${notificationPostId}`,
+  );
+
+  target?.scrollIntoView({
+    behavior: "smooth",
+    block: "center",
+  });
+}, [
+  loading,
+  notificationPostId,
+  notificationPost,
+  visiblePosts,
+]);
 
   const filteredLocations = (query: string) => {
     const normalized = query.trim().toLowerCase();
@@ -1050,12 +1364,64 @@ export default function Community({
               <button type="button" onClick={() => void reloadPosts()} aria-label="Refresh posts" className="ml-auto rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 hover:bg-gray-100">Refresh</button>
             </div>
 
-            {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-            {notice && <p role="status" className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+            {notificationPostLoading && (
+              <p
+                role="status"
+                className="mt-4 rounded-lg border border-[#6355F5]/20 bg-[#F7F6FF] px-4 py-3 text-sm text-[#5145C9]"
+              >
+                Opening the Community post from your notification…
+              </p>
+            )}
+
+            {notificationPostError && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+              >
+                {notificationPostError}
+              </p>
+            )}
+
+            {error && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                {error}
+              </p>
+            )}
+
+            {notice && (
+              <p
+                role="status"
+                className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
+              >
+                {notice}
+              </p>
+            )}
             {loading ? <p role="status" className="mt-6 rounded-xl bg-white p-8 text-center text-sm text-gray-500">Loading community posts…</p> : (
               <div className="mt-4 space-y-3">
                 {visiblePosts.map((post) => (
-                  <article key={post.id} className={`rounded-xl border bg-white p-4 shadow-sm ${selectedPost?.id === post.id ? "border-[#12395A] ring-1 ring-[#12395A]/15" : "border-gray-200"}`}>
+                  <article
+                    id={`community-post-${post.id}`}
+                    key={post.id}
+                    className={`rounded-xl border bg-white p-4 shadow-sm transition-all duration-300 ${
+                      notificationPostId === post.id
+                        ? "border-[#6355F5] ring-2 ring-[#6355F5]/20"
+                        : selectedPost?.id === post.id
+                          ? "border-[#12395A] ring-1 ring-[#12395A]/15"
+                          : "border-gray-200"
+                    }`}
+                  >
+                    {notificationPostId === post.id && (
+                      <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[#EEEDFF] px-3 py-1.5 text-[11px] font-semibold text-[#6355F5]">
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-[#6355F5]"
+                        />
+                        Opened from notification
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <CommunityAuthorAvatar

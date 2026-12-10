@@ -1,4 +1,3 @@
-
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
@@ -17,6 +16,7 @@ import {
 } from "./lib/sessionCoordinator";
 
 import { logoutCurrentDevice } from "./lib/authLogout";
+
 import {
     homeRedirectPath,
     roleLandingPath,
@@ -172,12 +172,14 @@ interface GoogleProviderState {
 // GOOGLE PROVIDER DETECTION
 // ============================================================
 
-function isGoogleAuthenticatedUser(user: {
-    app_metadata?: Record<string, unknown>;
-    identities?: Array<{
-        provider?: string;
-    }> | null;
-} | null): boolean {
+function isGoogleAuthenticatedUser(
+    user: {
+        app_metadata?: Record<string, unknown>;
+        identities?: Array<{
+            provider?: string;
+        }> | null;
+    } | null,
+): boolean {
     if (!user) {
         return false;
     }
@@ -616,6 +618,28 @@ function App() {
         roleState.loaded
             ? roleState.role
             : null;
+
+    /**
+     * Enable registered-user notifications only when the
+     * loaded role belongs to the current coordinator identity.
+     *
+     * The coordinator identity remains available during a
+     * same-session token refresh. This prevents unnecessary
+     * notification provider shutdowns during token renewal.
+     *
+     * Admins and moderators must not use the registered-user
+     * notification provider.
+     */
+    const notificationRoleMatchesCoordinatorSession =
+        coordinatorSessionIdentity !== null &&
+        roleState.loaded &&
+        roleState.userId === coordinatorSessionIdentity.userId &&
+        roleState.generation ===
+            coordinatorSessionIdentity.generation;
+
+    const registeredUserNotificationsEnabled =
+        notificationRoleMatchesCoordinatorSession &&
+        roleState.role === "registered_user";
 
     /**
      * Do not calculate a landing path without a verified role.
@@ -1143,9 +1167,13 @@ function App() {
             return renderPage();
         }
 
-        // Supabase synchronizes popup sessions across tabs before the
-        // callback finishes QRoute's account/role checks. Do not leave
-        // the guest route until that callback explicitly succeeds.
+        /**
+         * Supabase synchronizes popup sessions across tabs before
+         * the callback finishes QRoute's account/role checks.
+         *
+         * Do not leave the guest route until that callback
+         * explicitly succeeds.
+         */
         if (googleOAuthPopupStatus === "pending") {
             return <LoadingScreen />;
         }
@@ -1192,6 +1220,17 @@ function App() {
      * - Enabled only for a verified administrator role.
      * - Retains the same provider instance across admin pages.
      * - Clears identity-specific counts when the account changes.
+     *
+     * NotificationProvider:
+     *
+     * - Mounted outside Routes to preserve shared notification state.
+     * - Receives the current coordinator user ID and generation.
+     * - Enabled only after the current account's registered_user
+     *   role has been successfully verified.
+     * - Remains associated with the same identity during a normal
+     *   token refresh.
+     * - Does not replace or modify the separate admin notification
+     *   implementation.
      */
 
     return (
@@ -1204,7 +1243,11 @@ function App() {
                 enabled={currentUserRole === "admin"}
                 sessionGeneration={currentSessionGeneration}
             >
-                <NotificationProvider>
+                <NotificationProvider
+                    userId={currentUserId}
+                    sessionGeneration={currentSessionGeneration}
+                    enabled={registeredUserNotificationsEnabled}
+                >
                     <RecentSearchesProvider
                         userId={currentUserId}
                     >
