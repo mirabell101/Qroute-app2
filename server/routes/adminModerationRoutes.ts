@@ -7,6 +7,10 @@ import {
 } from "../admin.ts";
 
 import {
+  reviewAdminReportsForTarget,
+} from "../admin/reports.ts";
+
+import {
   deleteAdminPostFromPostManagement,
   restoreAdminPostFromPostManagement,
   restoreReportedPostFromReportsManagement,
@@ -312,6 +316,150 @@ function sendCommunityPostModerationError(
 
   sendAdminError(res, error, fallbackMessage);
 }
+// -----------------------------------------------------------------------------
+// Community Comment moderation errors
+// -----------------------------------------------------------------------------
+
+/**
+ * Converts known database errors returned by the transactional
+ * Reports Management comment soft-delete RPC.
+ *
+ * The database RPC remains responsible for:
+ * - Administrator authorization.
+ * - Reported-comment eligibility.
+ * - Administrator note validation.
+ * - Soft deletion.
+ * - Transactional audit insertion.
+ */
+function sendCommunityCommentModerationError(
+  res: Response,
+  error: unknown,
+): void {
+  const errorRecord = getRequestBody(error);
+  const code = errorRecord?.code;
+  const message = errorRecord?.message;
+
+  if (code === "42501") {
+    res.status(403).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "You are not authorized to moderate this community comment.",
+    });
+    return;
+  }
+
+  if (code === "P0002") {
+    res.status(404).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "The reported community comment was not found.",
+    });
+    return;
+  }
+
+  if (code === "22023" || code === "23514") {
+    res.status(400).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "The community comment moderation request is invalid.",
+    });
+    return;
+  }
+
+  if (
+    code === "55000" ||
+    code === "40001" ||
+    code === "23505"
+  ) {
+    res.status(409).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "The community comment moderation state changed. Refresh the report and try again.",
+    });
+    return;
+  }
+
+  sendAdminError(
+    res,
+    error,
+    "Unable to moderate the reported community comment.",
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Community Report review errors
+// -----------------------------------------------------------------------------
+
+/**
+ * Converts known database errors returned by the grouped Community
+ * Reports review RPC into appropriate HTTP responses.
+ *
+ * The RPC owns the entire Reviewed transaction:
+ * report updates, audit insertion, and reporter notifications.
+ */
+function sendCommunityReportReviewError(
+  res: Response,
+  error: unknown,
+): void {
+  const errorRecord = getRequestBody(error);
+  const code = errorRecord?.code;
+  const message = errorRecord?.message;
+
+  if (code === "42501") {
+    res.status(403).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "Administrator access is required.",
+    });
+    return;
+  }
+
+  if (code === "P0002") {
+    res.status(404).json({
+      success: false,
+      message: "Community report not found.",
+    });
+    return;
+  }
+
+  if (code === "22023") {
+    res.status(400).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "Invalid community report review request.",
+    });
+    return;
+  }
+
+  if (code === "40001") {
+    res.status(409).json({
+      success: false,
+      message:
+        typeof message === "string"
+          ? message
+          : "The report target changed during review. Refresh and try again.",
+    });
+    return;
+  }
+
+  sendAdminError(
+    res,
+    error,
+    "Unable to review the community reports.",
+  );
+}
 
 // -----------------------------------------------------------------------------
 // Map Images: standalone stop / terminal photographs
@@ -339,6 +487,7 @@ router.get(
     const locationType = getSingleRouteParam(
       req.params.entityType,
     );
+
     const id = parseRouteId(
       getSingleRouteParam(req.params.id),
     );
@@ -449,7 +598,6 @@ router.get(
  * POST /api/admin/map-images/:id/moderation
  *
  * Request:
- *
  * {
  *   "action": "approve" | "reject",
  *   "moderation_note": "Optional note"
@@ -716,6 +864,206 @@ router.get(
 );
 
 // -----------------------------------------------------------------------------
+// Community Comments: exact moderation state
+// -----------------------------------------------------------------------------
+
+/**
+ * GET /api/admin/comments/:id/moderation-state
+ *
+ * Returns the current moderation state of one exact reported comment.
+ *
+ * Only comments associated with at least one Community Comment report
+ * are available through this Reports Management endpoint.
+ *
+ * Soft-deleted comments remain retrievable for moderation review.
+ */
+router.get(
+  "/comments/:id/moderation-state",
+  async (req: Request, res: Response) => {
+    const commentId = parseUuid(
+      getSingleRouteParam(req.params.id),
+    );
+
+    if (!commentId) {
+      res.status(400).json({
+        success: false,
+        message: "A valid community comment ID is required.",
+      });
+      return;
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const adminClient = getSupabaseAdminClient();
+
+      // Confirm this comment is associated with a Community Comment report.
+      const { data: report, error: reportError } = await adminClient
+        .from("community_reports")
+        .select("id")
+        .eq("target_type", "comment")
+        .eq("comment_id", commentId)
+        .limit(1)
+        .maybeSingle();
+
+      if (reportError) throw reportError;
+
+      if (!report) {
+        res.status(404).json({
+          success: false,
+          message: "The reported community comment was not found.",
+        });
+        return;
+      }
+
+      const { data: comment, error: commentError } = await adminClient
+        .from("community_post_comments")
+        .select("id, post_id, author_id, is_deleted")
+        .eq("id", commentId)
+        .maybeSingle();
+
+      if (commentError) throw commentError;
+
+      if (!comment) {
+        res.status(404).json({
+          success: false,
+          message: "The reported community comment no longer exists.",
+        });
+        return;
+      }
+
+      if (
+        typeof comment.id !== "string" ||
+        typeof comment.post_id !== "string" ||
+        typeof comment.author_id !== "string" ||
+        typeof comment.is_deleted !== "boolean"
+      ) {
+        throw new Error(
+          "The reported comment returned invalid moderation state.",
+        );
+      }
+
+      res.json({
+        success: true,
+        comment: {
+          id: comment.id,
+          postId: comment.post_id,
+          authorId: comment.author_id,
+          isDeleted: comment.is_deleted,
+        },
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load the reported comment's moderation state.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Community Comments: Reports Management soft deletion
+// -----------------------------------------------------------------------------
+
+/**
+ * DELETE /api/admin/comments/:id
+ *
+ * Required body:
+ * {
+ *   "adminNote": "Reason for soft deletion"
+ * }
+ *
+ * This endpoint exclusively uses the Reports Management comment RPC.
+ *
+ * It does not:
+ * - Hide or unhide comments.
+ * - Restore comments.
+ * - Physically delete comments.
+ * - Create a separate best-effort audit event.
+ *
+ * The database RPC handles soft deletion and audit insertion
+ * in the same transaction.
+ */
+router.delete(
+  "/comments/:id",
+  async (req: Request, res: Response) => {
+    const commentId = parseUuid(
+      getSingleRouteParam(req.params.id),
+    );
+
+    const body = getRequestBody(req.body);
+    const adminNote = parseRequiredAdminNote(body?.adminNote);
+
+    if (
+      !commentId ||
+      !body ||
+      !adminNote ||
+      !hasOnlyBodyKeys(body, ["adminNote"])
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid comment ID and nonblank administrator note of no more than 2000 characters are required.",
+      });
+      return;
+    }
+
+    const adminUserId = getAdminUserId(res);
+
+    if (!adminUserId) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+      return;
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const { data, error } = await getSupabaseAdminClient().rpc(
+        "admin_soft_delete_reported_comment",
+        {
+          p_comment_id: commentId,
+          p_admin_user_id: adminUserId,
+          p_admin_note: adminNote,
+        },
+      );
+
+      if (error) throw error;
+
+      const result = getRequestBody(data);
+
+      if (
+        !result ||
+        result.success !== true ||
+        result.commentId !== commentId ||
+        typeof result.postId !== "string" ||
+        result.isDeleted !== true ||
+        typeof result.changed !== "boolean"
+      ) {
+        throw new Error(
+          "The comment soft-delete RPC returned an invalid response.",
+        );
+      }
+
+      res.json({
+        success: true,
+        changed: result.changed,
+        comment: {
+          id: commentId,
+          postId: result.postId,
+          isDeleted: true,
+        },
+      });
+    } catch (error: unknown) {
+      sendCommunityCommentModerationError(res, error);
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
 // Community Reports: administrator retrieval
 // -----------------------------------------------------------------------------
 
@@ -753,6 +1101,19 @@ router.get(
 // Community Reports: status updates
 // -----------------------------------------------------------------------------
 
+/**
+ * PATCH /api/admin/reports/:id
+ *
+ * Reviewed:
+ * - Uses the dedicated service-role database RPC.
+ * - Updates all Pending reports for the exact same target.
+ * - Sends one notification to each distinct eligible reporter.
+ * - Inserts the audit event in the same transaction.
+ *
+ * Pending and Dismissed:
+ * - Retain the existing single-report update.
+ * - Retain their existing best-effort audit behavior.
+ */
 router.patch(
   "/reports/:id",
   async (req: Request, res: Response) => {
@@ -781,7 +1142,30 @@ router.patch(
     const context = getVerifiedAdminContext(res);
     if (!context) return;
 
+    res.setHeader("Cache-Control", "no-store");
+
     try {
+      // Reviewed uses the dedicated transactional database RPC.
+      // Do not separately call recordAdminAudit for this operation.
+      if (status === "Reviewed") {
+        const result = await reviewAdminReportsForTarget(
+          getSupabaseAdminClient(),
+          id,
+          context.adminUserId,
+        );
+
+        res.json({
+          success: true,
+          updatedReportIds: result.updatedReportIds,
+          updatedCount: result.updatedCount,
+          notificationCount: result.notificationCount,
+        });
+
+        return;
+      }
+
+      // Pending and Dismissed retain their original
+      // single-report update behavior.
       const statusUpdate = await updateAdminReportStatus(
         getSupabaseClientForAccessToken(
           context.accessToken,
@@ -792,6 +1176,8 @@ router.patch(
 
       const updatedCount = statusUpdate.updatedReportIds.length;
 
+      // Existing best-effort audit behavior stays for these
+      // single-report operations.
       if (updatedCount > 0) {
         await recordAdminAudit({
           adminUserId: context.adminUserId,
@@ -799,9 +1185,7 @@ router.patch(
           actionKey: "report_status_updated",
           actionTitle: "Report status updated",
           description:
-            status === "Reviewed" && updatedCount > 1
-              ? `Marked ${updatedCount} pending reports for the same ${statusUpdate.targetType} as Reviewed.`
-              : `Changed report #${id} status to ${status}.`,
+            `Changed report #${id} status to ${status}.`,
           targetType: "report",
           targetId: String(id),
           targetLabel: `Report #${id}`,
@@ -820,8 +1204,14 @@ router.patch(
         success: true,
         updatedReportIds: statusUpdate.updatedReportIds,
         updatedCount,
+        notificationCount: 0,
       });
     } catch (error: unknown) {
+      if (status === "Reviewed") {
+        sendCommunityReportReviewError(res, error);
+        return;
+      }
+
       sendAdminError(
         res,
         error,
@@ -1310,6 +1700,7 @@ router.post(
     const body = getRequestBody(req.body);
     const action = body?.action;
     const adminNoteInput = body?.adminNote;
+
     const adminNote =
       typeof adminNoteInput === "string"
         ? adminNoteInput.trim()

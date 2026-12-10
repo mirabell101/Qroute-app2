@@ -610,6 +610,7 @@ export default function Community({
           author_display_name: payload.author_display_name,
           content: payload.content,
           created_at: payload.created_at,
+          is_deleted: false,
         });
         if (commentsOpenRef.current[payload.post_id]) {
           void getCommunityComments([payload.post_id], currentUserId)

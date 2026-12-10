@@ -7,6 +7,20 @@ export interface AdminCommunityPostModerationState {
   isDeleted: boolean;
 }
 
+export interface AdminCommunityCommentModerationState {
+  id: string;
+  postId: string;
+  authorId: string;
+  isDeleted: boolean;
+}
+
+export interface AdminCommunityCommentDeletionResult {
+  changed: boolean;
+  commentId: string;
+  postId: string;
+  isDeleted: true;
+}
+
 export type AdminCommunityPostModerationSource =
   | "reports_management"
   | "post_management";
@@ -65,7 +79,7 @@ export async function getAdminCommunityPosts(
  * Fetches the moderation state for one exact post, regardless of
  * Community feed or admin-list limits.
  *
- * The admin endpoint must return both isHidden and isDeleted.
+ * The admin endpoint returns both isHidden and isDeleted.
  */
 export async function getAdminCommunityPostModerationState(
   expectedUserId: string,
@@ -91,6 +105,89 @@ export async function getAdminCommunityPostModerationState(
     id,
     isHidden: payload.post.isHidden,
     isDeleted: payload.post.isDeleted,
+  };
+}
+
+/**
+ * Fetches the moderation state for one exact reported Community comment.
+ *
+ * Deleted comments remain available through this administrator-only
+ * endpoint so Reports Management can inspect their existing state.
+ */
+export async function getAdminCommunityCommentModerationState(
+  expectedUserId: string,
+  id: string,
+): Promise<AdminCommunityCommentModerationState> {
+  const payload = await requestAdmin(
+    `/comments/${encodeURIComponent(id)}/moderation-state`,
+    expectedUserId,
+  );
+
+  if (
+    !isRecord(payload.comment) ||
+    payload.comment.id !== id ||
+    typeof payload.comment.postId !== "string" ||
+    typeof payload.comment.authorId !== "string" ||
+    typeof payload.comment.isDeleted !== "boolean"
+  ) {
+    throw new Error(
+      "Admin service returned invalid community comment moderation data.",
+    );
+  }
+
+  return {
+    id,
+    postId: payload.comment.postId,
+    authorId: payload.comment.authorId,
+    isDeleted: payload.comment.isDeleted,
+  };
+}
+
+/**
+ * Soft-deletes a reported Community comment through Reports Management.
+ *
+ * This operation is separate from post deletion. It cannot hide,
+ * restore, or physically delete a comment.
+ *
+ * The database RPC records the administrator note and audit event
+ * transactionally with the soft deletion.
+ */
+export async function softDeleteAdminReportedCommunityComment(
+  expectedUserId: string,
+  id: string,
+  adminNote: string,
+): Promise<AdminCommunityCommentDeletionResult> {
+  const normalizedNote = normalizeAdminNote(adminNote);
+
+  const payload = await requestAdmin(
+    `/comments/${encodeURIComponent(id)}`,
+    expectedUserId,
+    {
+      method: "DELETE",
+      body: {
+        adminNote: normalizedNote,
+      },
+    },
+  );
+
+  if (
+    payload.success !== true ||
+    typeof payload.changed !== "boolean" ||
+    !isRecord(payload.comment) ||
+    payload.comment.id !== id ||
+    typeof payload.comment.postId !== "string" ||
+    payload.comment.isDeleted !== true
+  ) {
+    throw new Error(
+      "Admin service returned an invalid community comment deletion result.",
+    );
+  }
+
+  return {
+    changed: payload.changed,
+    commentId: id,
+    postId: payload.comment.postId,
+    isDeleted: true,
   };
 }
 

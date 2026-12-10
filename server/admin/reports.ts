@@ -1,4 +1,3 @@
-
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -7,7 +6,10 @@ import {
 } from "../account.ts";
 
 import { AdminNotFoundError } from "./errors.ts";
-import { isNullableDatabaseString, isPlainRecord } from "./helpers.ts";
+import {
+  isNullableDatabaseString,
+  isPlainRecord,
+} from "./helpers.ts";
 
 import type {
   AdminReportRecord,
@@ -18,6 +20,14 @@ type AdminReportTargetType = "post" | "comment" | "user";
 
 interface AdminReportStatusUpdateResult {
   updatedReportIds: number[];
+  targetType: AdminReportTargetType;
+  targetId: string | null;
+}
+
+export interface AdminGroupedReportReviewResult {
+  updatedReportIds: number[];
+  updatedCount: number;
+  notificationCount: number;
   targetType: AdminReportTargetType;
   targetId: string | null;
 }
@@ -129,8 +139,8 @@ export async function getAdminReports(
       );
     }
 
-  const targetType = rawRow.target_type;
-  const status = parseAdminReportStatus(rawRow.status);
+    const targetType = rawRow.target_type;
+    const status = parseAdminReportStatus(rawRow.status);
 
     let type: AdminReportRecord["type"];
     let normalizedTargetType: AdminReportTargetType;
@@ -252,7 +262,11 @@ export async function getAdminReports(
 /**
  * Updates one report, except when marking a report Reviewed: that action
  * reviews every currently Pending report for the same target type and ID.
+ *
  * Dismissed and Pending remain single-report operations.
+ *
+ * This function is retained for Pending and Dismissed.
+ * Reviewed is handled by reviewAdminReportsForTarget().
  */
 export async function updateAdminReportStatus(
   client: SupabaseClient,
@@ -314,74 +328,30 @@ export async function updateAdminReportStatus(
   let updatedReportIds: number[] = [];
 
   if (status === "Reviewed") {
-    // Do not use a stale already-processed report to review its remaining duplicates.
-    if (rawSelectedReport.status !== "Pending") {
-      return {
-        updatedReportIds: [],
-        targetType,
-        targetId,
-      };
-    }
+    // Reviewed must use the atomic RPC instead.
+    throw new Error(
+      "Reviewed reports must be processed through the grouped review operation.",
+    );
+  }
 
-    if (targetId !== null) {
-      const targetColumn =
-        targetType === "post"
-          ? "post_id"
-          : targetType === "comment"
-            ? "comment_id"
-            : "reported_user_id";
+  // Dismiss and reset affect only the selected report.
+  const { data, error } = await client
+    .from("community_reports")
+    .update({
+      status,
+      updated_at: updatedAt,
+    })
+    .eq("id", id)
+    .select("id");
 
-      // A single SQL UPDATE statement changes the complete pending duplicate set.
-      const { data, error } = await client
-        .from("community_reports")
-        .update({
-          status: "Reviewed",
-          updated_at: updatedAt,
-        })
-        .eq("target_type", targetType)
-        .eq(targetColumn, targetId)
-        .eq("status", "Pending")
-        .select("id");
+  if (error) throw error;
 
-      if (error) throw error;
+  updatedReportIds = parseUpdatedReportIds(data);
 
-      updatedReportIds = parseUpdatedReportIds(data);
-    } else {
-      // Never group orphaned reports with unknown/missing target IDs.
-      const { data, error } = await client
-        .from("community_reports")
-        .update({
-          status: "Reviewed",
-          updated_at: updatedAt,
-        })
-        .eq("id", id)
-        .eq("status", "Pending")
-        .select("id");
-
-      if (error) throw error;
-
-      updatedReportIds = parseUpdatedReportIds(data);
-    }
-  } else {
-    // Dismiss and reset affect only the selected report.
-    const { data, error } = await client
-      .from("community_reports")
-      .update({
-        status,
-        updated_at: updatedAt,
-      })
-      .eq("id", id)
-      .select("id");
-
-    if (error) throw error;
-
-    updatedReportIds = parseUpdatedReportIds(data);
-
-    if (updatedReportIds.length === 0) {
-      throw new AdminNotFoundError(
-        "Community report not found.",
-      );
-    }
+  if (updatedReportIds.length === 0) {
+    throw new AdminNotFoundError(
+      "Community report not found.",
+    );
   }
 
   return {
@@ -417,4 +387,122 @@ function parseUpdatedReportIds(
 
     return id;
   });
+}
+
+/**
+ * Reviews every Pending report associated with the exact target
+ * of the selected report.
+ *
+ * The database RPC transactionally:
+ * - Updates the grouped reports.
+ * - Inserts one audit event.
+ * - Notifies each distinct eligible reporter once.
+ *
+ * Do not add a separate recordAdminAudit() call for this operation.
+ */
+export async function reviewAdminReportsForTarget(
+  adminClient: SupabaseClient,
+  id: number,
+  adminUserId: string,
+): Promise<AdminGroupedReportReviewResult> {
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw new Error(
+      "A valid community report id is required.",
+    );
+  }
+
+  if (
+    typeof adminUserId !== "string" ||
+    adminUserId.trim().length === 0
+  ) {
+    throw new Error(
+      "A valid administrator id is required.",
+    );
+  }
+
+  const { data, error } = await adminClient.rpc(
+    "admin_review_community_reports",
+    {
+      p_report_id: id,
+      p_admin_user_id: adminUserId,
+    },
+  );
+
+  if (error) throw error;
+
+  const rawResult: unknown = data;
+
+  if (
+    !isPlainRecord(rawResult) ||
+    rawResult.success !== true
+  ) {
+    throw new Error(
+      "Community report review returned an invalid response.",
+    );
+  }
+
+  const rawIds = rawResult.updatedReportIds;
+
+  if (!Array.isArray(rawIds)) {
+    throw new Error(
+      "Community report review returned invalid report IDs.",
+    );
+  }
+
+  const updatedReportIds = rawIds.map((value: unknown) => {
+    if (
+      typeof value !== "number" ||
+      !Number.isSafeInteger(value) ||
+      value < 1
+    ) {
+      throw new Error(
+        "Community report review returned an invalid report ID.",
+      );
+    }
+
+    return value;
+  });
+
+  const updatedCount = rawResult.updatedCount;
+  const notificationCount = rawResult.notificationCount;
+  const targetType = rawResult.targetType;
+  const targetId = rawResult.targetId;
+
+  if (
+    typeof updatedCount !== "number" ||
+    !Number.isSafeInteger(updatedCount) ||
+    updatedCount < 0 ||
+    typeof notificationCount !== "number" ||
+    !Number.isSafeInteger(notificationCount) ||
+    notificationCount < 0 ||
+    notificationCount > updatedCount ||
+    !(
+      targetType === "post" ||
+      targetType === "comment" ||
+      targetType === "user"
+    ) ||
+    !isNullableDatabaseString(targetId) ||
+    updatedCount !== updatedReportIds.length ||
+    new Set(updatedReportIds).size !== updatedReportIds.length ||
+    (
+      updatedCount > 0 &&
+      !updatedReportIds.includes(id)
+    ) ||
+    (
+      updatedCount === 0 &&
+      updatedReportIds.length !== 0
+    )
+  ) {
+    throw new Error(
+      "Community report review returned invalid operation details.",
+    );
+  }
+
+  return {
+    updatedReportIds,
+    updatedCount,
+    notificationCount,
+    targetType,
+    targetId,
+  };
 }

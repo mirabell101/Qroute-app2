@@ -71,6 +71,7 @@ export interface CommunityComment {
   author_display_name: string;
   content: string;
   created_at: string;
+  is_deleted: boolean;
 }
 
 export interface CommunityAuthorPhotoUrls {
@@ -93,10 +94,12 @@ export interface CommunityPostInput {
 }
 
 export type CommunityVoteType = "upvote" | "downvote";
+
 export interface CommunityVote {
   post_id: string;
   vote_type: CommunityVoteType;
 }
+
 export interface CommunityVoteState {
   post_id: string;
   vote_type: CommunityVoteType | null;
@@ -130,15 +133,20 @@ export function sortCommunityCommentsNewestFirst(
   );
 }
 
-export async function getCommunityAccess(userId: string): Promise<CommunityAccess> {
+export async function getCommunityAccess(
+  userId: string,
+): Promise<CommunityAccess> {
   const { data, error } = await supabase
     .from("user_roles")
     .select("role")
     .eq("user_id", userId);
+
   if (error) throw new Error(error.message);
+
   const roles = (data ?? []).map((row) => row.role);
   const isAdmin = roles.includes("admin");
   const canInteract = isAdmin || roles.includes("registered_user");
+
   return {
     canPublishAndVote: canInteract,
     canReceiveRealtime: canInteract,
@@ -146,15 +154,28 @@ export async function getCommunityAccess(userId: string): Promise<CommunityAcces
   };
 }
 
-async function request<T>(path: string, options: RequestInit = {}, authenticated = false): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  authenticated = false,
+): Promise<T> {
   const headers = new Headers(options.headers);
-  if (options.body) headers.set("Content-Type", "application/json");
+
+  if (options.body) {
+    headers.set("Content-Type", "application/json");
+  }
 
   if (authenticated) {
     const { data, error } = await supabase.auth.getSession();
+
     if (error) throw new Error(error.message);
+
     const accessToken = data.session?.access_token;
-    if (!accessToken) throw new Error("Please sign in to continue.");
+
+    if (!accessToken) {
+      throw new Error("Please sign in to continue.");
+    }
+
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
@@ -162,12 +183,15 @@ async function request<T>(path: string, options: RequestInit = {}, authenticated
     ...options,
     headers,
   });
+
   const payload = (await response.json().catch(() => ({}))) as {
     message?: string;
   };
+
   if (!response.ok) {
     throw new Error(payload.message || "Community request failed.");
   }
+
   return payload as T;
 }
 
@@ -178,20 +202,30 @@ export async function getCommunityPosts(
   if (currentUserId === undefined) {
     const { data: sessionData, error: sessionError } =
       await supabase.auth.getSession();
+
     if (sessionError) throw new Error(sessionError.message);
+
     currentUserId = sessionData.session
       ? (sessionData.session.user?.id ?? "verified-session")
       : null;
   }
+
   if (currentUserId === null) {
-    if (scope === "mine") throw new Error("Please sign in to view your posts.");
+    if (scope === "mine") {
+      throw new Error("Please sign in to view your posts.");
+    }
+
     const { data, error } = await supabase.rpc("get_public_community_data", {
       p_post_ids: null,
       p_include_posts: true,
       p_include_comments: false,
     });
+
     if (error) throw new Error(error.message);
-    return ((data as PublicCommunityData | null)?.posts ?? []).map(toPublicCommunityPost);
+
+    return ((data as PublicCommunityData | null)?.posts ?? []).map(
+      toPublicCommunityPost,
+    );
   }
 
   const result = await request<{ posts: CommunityPost[] }>(
@@ -199,6 +233,7 @@ export async function getCommunityPosts(
     {},
     true,
   );
+
   return (result.posts ?? []).map(withPhotoUrls);
 }
 
@@ -212,21 +247,28 @@ export async function getCommunityPost(
   if (currentUserId === undefined) {
     const { data: sessionData, error: sessionError } =
       await supabase.auth.getSession();
+
     if (sessionError) throw new Error(sessionError.message);
+
     currentUserId = sessionData.session
       ? (sessionData.session.user?.id ?? "verified-session")
       : null;
   }
+
   if (currentUserId === null) {
     const { data, error } = await supabase.rpc("get_public_community_data", {
       p_post_ids: [postId],
       p_include_posts: true,
       p_include_comments: true,
     });
+
     if (error) throw new Error(error.message);
+
     const result = data as PublicCommunityData | null;
     const post = result?.posts?.[0];
+
     if (!post) throw new Error("Post not found.");
+
     return {
       post: toPublicCommunityPost(post),
       comments: sortCommunityCommentsNewestFirst(result?.comments ?? []),
@@ -237,6 +279,7 @@ export async function getCommunityPost(
     post: CommunityPost;
     comments: CommunityComment[];
   }>(`/posts/${encodeURIComponent(postId)}`, {}, true);
+
   return {
     ...result,
     post: withPhotoUrls(result.post),
@@ -249,21 +292,27 @@ export async function getCommunityComments(
   currentUserId: string | null | undefined = undefined,
 ): Promise<CommunityComment[]> {
   if (!postIds.length) return [];
+
   if (currentUserId === undefined) {
     const { data: sessionData, error: sessionError } =
       await supabase.auth.getSession();
+
     if (sessionError) throw new Error(sessionError.message);
+
     currentUserId = sessionData.session
       ? (sessionData.session.user?.id ?? "verified-session")
       : null;
   }
+
   if (currentUserId === null) {
     const { data, error } = await supabase.rpc("get_public_community_data", {
       p_post_ids: postIds,
       p_include_posts: false,
       p_include_comments: true,
     });
+
     if (error) throw new Error(error.message);
+
     return sortCommunityCommentsNewestFirst(
       (data as PublicCommunityData | null)?.comments ?? [],
     );
@@ -274,6 +323,7 @@ export async function getCommunityComments(
     {},
     true,
   );
+
   return sortCommunityCommentsNewestFirst(result.comments ?? []);
 }
 
@@ -283,23 +333,28 @@ export async function getCommunityProfilePhotoUrls(
 ): Promise<Record<string, CommunityAuthorPhotoUrls>> {
   const { data: sessionData, error: sessionError } =
     await supabase.auth.getSession();
+
   if (sessionError) throw new Error(sessionError.message);
-  if (expectedUserId !== null && (
-    !sessionData.session ||
-    sessionData.session.user.id !== expectedUserId
-  )) {
+
+  if (
+    expectedUserId !== null &&
+    (!sessionData.session ||
+      sessionData.session.user.id !== expectedUserId)
+  ) {
     throw new Error("Please sign in to continue.");
   }
 
-  const userIds = [...new Set(
-    authorIds.map((authorId) => authorId.trim()).filter(Boolean),
-  )];
+  const userIds = [
+    ...new Set(authorIds.map((authorId) => authorId.trim()).filter(Boolean)),
+  ];
+
   if (!userIds.length) return {};
 
   const photoResult = await request<{
     success?: unknown;
     photos?: unknown;
   }>("/author-google-photos");
+
   if (
     photoResult.success !== true ||
     typeof photoResult.photos !== "object" ||
@@ -312,13 +367,17 @@ export async function getCommunityProfilePhotoUrls(
   const googlePhotoUrls = photoResult.photos as Record<string, unknown>;
   const urls: Record<string, CommunityAuthorPhotoUrls> = {};
   const photoStorage = supabase.storage.from(PROFILE_PHOTO_BUCKET);
+
   for (const userId of userIds) {
     const path = `${userId}/${PROFILE_PHOTO_PATH}`;
     const candidate = googlePhotoUrls[userId];
+
     let googleProfilePhotoUrl: string | null = null;
+
     if (typeof candidate === "string") {
       try {
         const url = new URL(candidate);
+
         if (url.protocol === "https:" && url.hostname) {
           googleProfilePhotoUrl = url.toString();
         }
@@ -332,21 +391,31 @@ export async function getCommunityProfilePhotoUrls(
       googleProfilePhotoUrl,
     };
   }
+
   return urls;
 }
 
 export async function getMyCommunityVotes(): Promise<CommunityVote[]> {
-  const result = await request<{ votes: CommunityVote[] }>("/votes/me", {}, true);
+  const result = await request<{ votes: CommunityVote[] }>(
+    "/votes/me",
+    {},
+    true,
+  );
+
   return result.votes ?? [];
 }
 
-export async function getCommunityVoteStates(postIds: string[]): Promise<CommunityVoteState[]> {
+export async function getCommunityVoteStates(
+  postIds: string[],
+): Promise<CommunityVoteState[]> {
   if (!postIds.length) return [];
+
   const result = await request<{ states: CommunityVoteState[] }>(
     `/votes/state?postIds=${encodeURIComponent(postIds.join(","))}`,
     {},
     true,
   );
+
   return result.states ?? [];
 }
 
@@ -356,14 +425,20 @@ export async function reportCommunityTarget(
   description = "",
 ): Promise<CommunityReportResult> {
   const validationError = validateCommunityReportDraft(reason, description);
+
   if (validationError) throw new Error(validationError);
 
-  const isComment = target.kind === "comment" || target.kind === "comment-author";
-  const targetType = target.kind === "post" || target.kind === "comment"
-    ? target.kind
-    : "user";
+  const isComment =
+    target.kind === "comment" || target.kind === "comment-author";
+
+  const targetType =
+    target.kind === "post" || target.kind === "comment"
+      ? target.kind
+      : "user";
+
   const targetId = isComment ? target.commentId : target.postId;
   const targetPath = isComment ? "comments" : "posts";
+
   const result = await request<{
     success?: unknown;
     report?: { id?: unknown };
@@ -374,7 +449,9 @@ export async function reportCommunityTarget(
       body: JSON.stringify({
         targetType,
         reason,
-        ...(description.trim() ? { description: description.trim() } : {}),
+        ...(description.trim()
+          ? { description: description.trim() }
+          : {}),
       }),
     },
     true,
@@ -391,17 +468,21 @@ export async function reportCommunityTarget(
   return { reportId: result.report.id };
 }
 
-export async function createCommunityPost(input: CommunityPostInput): Promise<CommunityPost> {
+export async function createCommunityPost(
+  input: CommunityPostInput,
+): Promise<CommunityPost> {
   const result = await request<{ post: CommunityPost }>(
     "/posts",
     { method: "POST", body: JSON.stringify(input) },
     true,
   );
+
   return withPhotoUrls(result.post);
 }
 
 export function withPhotoUrls(post: CommunityPost): CommunityPost {
   const photoPaths = normalizeCommunityPhotoPaths(post.photo_paths);
+
   return {
     ...post,
     photo_paths: photoPaths,
@@ -416,6 +497,7 @@ export function withPhotoUrls(post: CommunityPost): CommunityPost {
 
 export function withAdminPhotoUrls(post: CommunityPost): CommunityPost {
   const photoPaths = normalizeCommunityPhotoPaths(post.photo_paths);
+
   return {
     ...post,
     photo_paths: photoPaths,
@@ -426,40 +508,75 @@ export function withAdminPhotoUrls(post: CommunityPost): CommunityPost {
   };
 }
 
-export async function uploadCommunityPostPhotos(files: File[]): Promise<string[]> {
-  if (files.length > 5) throw new Error("You can attach up to five photos.");
+export async function uploadCommunityPostPhotos(
+  files: File[],
+): Promise<string[]> {
+  if (files.length > 5) {
+    throw new Error("You can attach up to five photos.");
+  }
+
   const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError || !auth.user) throw new Error("Please sign in to upload photos.");
+
+  if (authError || !auth.user) {
+    throw new Error("Please sign in to upload photos.");
+  }
 
   const uploadedPaths: string[] = [];
+
   try {
     for (const file of files) {
       const validationError = validateImage(file);
+
       if (validationError) throw new Error(validationError);
-      const extension = file.type === "image/jpeg" ? "jpg" : file.type === "image/png" ? "png" : "webp";
+
+      const extension =
+        file.type === "image/jpeg"
+          ? "jpg"
+          : file.type === "image/png"
+            ? "png"
+            : "webp";
+
       const path = `${auth.user.id}/${crypto.randomUUID()}.${extension}`;
+
       const { error } = await supabase.storage
         .from(COMMUNITY_PHOTO_BUCKET)
         .upload(path, file, { contentType: file.type, upsert: false });
+
       if (error) throw new Error(error.message);
+
       uploadedPaths.push(path);
     }
+
     return uploadedPaths;
   } catch (error) {
     if (uploadedPaths.length) {
-      await supabase.storage.from(COMMUNITY_PHOTO_BUCKET).remove(uploadedPaths);
+      await supabase.storage
+        .from(COMMUNITY_PHOTO_BUCKET)
+        .remove(uploadedPaths);
     }
+
     throw error;
   }
 }
 
-export async function removeCommunityPostPhotos(paths: string[]): Promise<void> {
+export async function removeCommunityPostPhotos(
+  paths: string[],
+): Promise<void> {
   if (!paths.length) return;
+
   const { data: auth } = await supabase.auth.getUser();
+
   if (!auth.user) return;
-  const ownedPaths = paths.filter((path) => path.startsWith(`${auth.user.id}/`));
+
+  const ownedPaths = paths.filter((path) =>
+    path.startsWith(`${auth.user.id}/`),
+  );
+
   if (ownedPaths.length) {
-    const { error } = await supabase.storage.from(COMMUNITY_PHOTO_BUCKET).remove(ownedPaths);
+    const { error } = await supabase.storage
+      .from(COMMUNITY_PHOTO_BUCKET)
+      .remove(ownedPaths);
+
     if (error) throw new Error(error.message);
   }
 }
@@ -494,5 +611,6 @@ export async function createCommunityComment(
     { method: "POST", body: JSON.stringify({ content }) },
     true,
   );
+
   return result.comment;
 }

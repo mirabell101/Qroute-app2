@@ -1,4 +1,3 @@
-
 import { Router, type Request, type Response } from "express";
 import requireAuth from "../middleware/requireAuth.ts";
 import requireCommunityWriter from "../middleware/requireCommunityWriter.ts";
@@ -70,6 +69,22 @@ function getCommunityPostIdParam(value: unknown): string | null {
   }
 
   return postId;
+}
+
+/**
+ * Normalize and validate a Community comment UUID route parameter.
+ *
+ * Comment IDs use UUIDs as well, so the existing UUID validator
+ * is reused without treating the comment as a post.
+ */
+function getCommunityCommentIdParam(value: unknown): string | null {
+  const commentId = getSingleRouteParam(value);
+
+  if (!commentId || !isCommunityPostId(commentId)) {
+    return null;
+  }
+
+  return commentId;
 }
 
 /**
@@ -179,6 +194,15 @@ async function submitCommunityReport(
   });
 }
 
+/**
+ * Common Community post fields.
+ *
+ * The embedded comment count is filtered separately in each query
+ * so deleted comments are not included in public comment totals.
+ *
+ * Actual comment retrieval happens through the dedicated comment
+ * queries, where RLS decides whether a deleted comment can be seen.
+ */
 const postFields =
   "id, author_id, author_display_name, title, content, start_name, start_latitude, start_longitude, destination_name, destination_latitude, destination_longitude, transport_type_id, photo_paths, is_hidden, is_deleted, created_at, transport_types(name), community_post_comments(count)";
 
@@ -397,6 +421,10 @@ async function voteStates(
 // Deleted posts are not returned by ordinary Community endpoints.
 // Administrators use the separate Admin Post Management endpoint.
 //
+// Deleted comments are excluded from embedded comment counts.
+// The separate comment endpoints use RLS to determine whether the
+// original author or a moderator can retrieve a deleted comment.
+//
 
 router.get(
   "/posts",
@@ -426,6 +454,7 @@ router.get(
         .from("community_posts")
         .select(postFields)
         .eq("is_deleted", false)
+        .eq("community_post_comments.is_deleted", false)
         .order("created_at", { ascending: false })
         .limit(100);
 
@@ -770,13 +799,22 @@ router.post(
 // -----------------------------------------------------------------------------
 // REPORT COMMUNITY COMMENTS
 // -----------------------------------------------------------------------------
+//
+// Deleted comments cannot receive new reports.
+//
+// The parent post must also remain publicly visible. This preserves
+// the existing rule that reports can only be submitted against comments
+// on visible, non-deleted Community posts.
+//
+// RLS still controls which comments the authenticated reporter can read.
+//
 
 router.post(
   "/comments/:commentId/reports",
   requireAuth,
   requireCommunityWriter,
   async (req: Request, res: Response) => {
-    const commentId = getCommunityPostIdParam(
+    const commentId = getCommunityCommentIdParam(
       req.params.commentId,
     );
 
@@ -822,7 +860,7 @@ router.post(
         await userSupabase
           .from("community_post_comments")
           .select(
-            "id, post_id, author_id, author_display_name, content",
+            "id, post_id, author_id, author_display_name, content, is_deleted",
           )
           .eq("id", commentId)
           .maybeSingle();
@@ -832,7 +870,7 @@ router.post(
         return;
       }
 
-      if (!comment) {
+      if (!comment || comment.is_deleted === true) {
         res.status(404).json({
           success: false,
           message: "Comment not found.",
@@ -909,8 +947,16 @@ router.post(
 // -----------------------------------------------------------------------------
 //
 // Hidden posts remain accessible to their authorized author under RLS.
+//
 // Soft-deleted posts are excluded, including for moderators.
 // Administrators use Admin Post Management to inspect deleted posts.
+//
+// The embedded comment count excludes deleted comments.
+//
+// The separate comments query intentionally does NOT filter is_deleted.
+// The installed comment RLS policy allows the original author and
+// moderators to retrieve deleted comments where parent-post visibility
+// permits it.
 //
 
 router.get(
@@ -939,6 +985,7 @@ router.get(
         .select(postFields)
         .eq("id", postId)
         .eq("is_deleted", false)
+        .eq("community_post_comments.is_deleted", false)
         .maybeSingle();
 
       if (error) {
@@ -961,7 +1008,7 @@ router.get(
         supabase
           .from("community_post_comments")
           .select(
-            "id, author_id, author_display_name, content, created_at",
+            "id, author_id, author_display_name, content, created_at, is_deleted",
           )
           .eq("post_id", post.id)
           .order("created_at", { ascending: false }),
@@ -980,6 +1027,13 @@ router.get(
         comments ?? [],
       );
 
+      // Deleted comments visible to their authors or moderators remain
+      // in the returned comment list, but they do not contribute to the
+      // post's public/active comment count.
+      const activeCommentCount = commentsWithRoles.filter(
+        (comment) => comment.is_deleted !== true,
+      ).length;
+
       res.json({
         success: true,
         post: {
@@ -987,7 +1041,7 @@ router.get(
           transport_type: getTransportTypeName(
             postWithRole.transport_types,
           ),
-          comment_count: commentsWithRoles.length,
+          comment_count: activeCommentCount,
           upvotes: totals.get(post.id)?.upvotes ?? 0,
           downvotes: totals.get(post.id)?.downvotes ?? 0,
           transport_types: undefined,
@@ -1011,8 +1065,13 @@ router.get(
 // -----------------------------------------------------------------------------
 //
 // Resolve accessible, non-deleted posts first.
-// This prevents deleted-post comments from being returned through
-// the ordinary Community comments endpoint.
+//
+// The comment query intentionally does NOT filter is_deleted.
+// The installed comment RLS policy controls which deleted comments
+// can be returned to their original authors and moderators.
+//
+// This ensures ordinary users do not see other users' deleted comments,
+// while an author can still retrieve their own deleted comment.
 //
 
 router.get(
@@ -1073,7 +1132,7 @@ router.get(
       const { data, error } = await supabase
         .from("community_post_comments")
         .select(
-          "id, post_id, author_id, author_display_name, content, created_at",
+          "id, post_id, author_id, author_display_name, content, created_at, is_deleted",
         )
         .in("post_id", permittedPostIds)
         .order("created_at", { ascending: false });
@@ -1482,6 +1541,9 @@ router.delete(
 // The database INSERT policies also reject hidden and deleted posts.
 // The route checks visibility first to return an appropriate response.
 //
+// Newly created comments explicitly return is_deleted so the frontend
+// receives the same shape as comments fetched through the read endpoints.
+//
 
 router.post(
   "/posts/:postId/comments",
@@ -1554,7 +1616,7 @@ router.post(
         content: commentContent,
       })
       .select(
-        "id, post_id, author_id, author_display_name, content, created_at",
+        "id, post_id, author_id, author_display_name, content, created_at, is_deleted",
       )
       .single();
 
