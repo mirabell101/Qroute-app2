@@ -20,6 +20,7 @@ import {
 import {
   deleteAdminCommunityPost,
   getAdminCommunityPostModerationState,
+  restoreAdminCommunityPost,
   setAdminPostVisibility,
 } from "@/lib/admin/community";
 import { applyAdminUserRestriction } from "@/lib/admin/users";
@@ -49,6 +50,24 @@ import {
 
 export type { ReportStatus, ReportType } from "./reportsModel";
 
+const ADMIN_NOTE_MAX_LENGTH = 2000;
+
+function normalizeAndValidateAdminNote(note: string): string {
+  const normalizedNote = note.trim();
+
+  if (!normalizedNote) {
+    throw new Error("Enter an administrator note before performing this action.");
+  }
+
+  if (normalizedNote.length > ADMIN_NOTE_MAX_LENGTH) {
+    throw new Error(
+      `The administrator note must not exceed ${ADMIN_NOTE_MAX_LENGTH} characters.`,
+    );
+  }
+
+  return normalizedNote;
+}
+
 export default function Reports() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -68,7 +87,8 @@ export default function Reports() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState<"All" | ReportType>("All");
   const [statusFilter, setStatusFilter] = useState<"All" | ReportStatus>("All");
-  const [selectedReport, setSelectedReport] = useState<AdminReportRecord | null>(null);
+  const [selectedReport, setSelectedReport] =
+    useState<AdminReportRecord | null>(null);
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -83,7 +103,8 @@ export default function Reports() {
   const [reportedPostDeleted, setReportedPostDeleted] = useState(false);
   const [reportedPostLoading, setReportedPostLoading] = useState(false);
   const [isModeratingPost, setIsModeratingPost] = useState(false);
-  const [showDeletePostConfirmation, setShowDeletePostConfirmation] = useState(false);
+  const [showDeletePostConfirmation, setShowDeletePostConfirmation] =
+    useState(false);
 
   const [restrictionAction, setRestrictionAction] = useState<
     AdminUserRestrictionPayload["action"]
@@ -102,25 +123,35 @@ export default function Reports() {
   // Map Reports state. These records, filters, and actions never share the
   // Community Reports collection or status-update behavior.
   // ---------------------------------------------------------------------------
-  const [activeReportTab, setActiveReportTab] = useState<ReportTab>("community");
+  const [activeReportTab, setActiveReportTab] =
+    useState<ReportTab>("community");
   const [mapReports, setMapReports] = useState<AdminMapReportRecord[]>([]);
   const [mapSearchTerm, setMapSearchTerm] = useState("");
-  const [mapTypeFilter, setMapTypeFilter] = useState<"All" | AdminMapReportTargetType>("All");
-  const [mapStatusFilter, setMapStatusFilter] = useState<"All" | AdminMapReportStatus>("All");
+  const [mapTypeFilter, setMapTypeFilter] = useState<
+    "All" | AdminMapReportTargetType
+  >("All");
+  const [mapStatusFilter, setMapStatusFilter] = useState<
+    "All" | AdminMapReportStatus
+  >("All");
   const [isMapLoading, setIsMapLoading] = useState(true);
   const [mapErrorMessage, setMapErrorMessage] = useState<string | null>(null);
   const [mapRetryCount, setMapRetryCount] = useState(0);
-  const [selectedMapReport, setSelectedMapReport] = useState<AdminMapReportRecord | null>(null);
+  const [selectedMapReport, setSelectedMapReport] =
+    useState<AdminMapReportRecord | null>(null);
   const [isUpdatingMapReport, setIsUpdatingMapReport] = useState(false);
   const [mapUpdateError, setMapUpdateError] = useState<string | null>(null);
   const [mapUpdateNotice, setMapUpdateNotice] = useState<string | null>(null);
   const [mapAdminNote, setMapAdminNote] = useState("");
   const [mapTargetManagement, setMapTargetManagement] =
     useState<AdminMapReportTargetManagementState | null>(null);
-  const [isMapTargetManagementLoading, setIsMapTargetManagementLoading] = useState(false);
-  const [mapTargetManagementError, setMapTargetManagementError] = useState<string | null>(null);
-  const [mapTargetManagementRetryCount, setMapTargetManagementRetryCount] = useState(0);
-  const [isApplyingMapTargetAction, setIsApplyingMapTargetAction] = useState(false);
+  const [isMapTargetManagementLoading, setIsMapTargetManagementLoading] =
+    useState(false);
+  const [mapTargetManagementError, setMapTargetManagementError] =
+    useState<string | null>(null);
+  const [mapTargetManagementRetryCount, setMapTargetManagementRetryCount] =
+    useState(0);
+  const [isApplyingMapTargetAction, setIsApplyingMapTargetAction] =
+    useState(false);
 
   // ---------------------------------------------------------------------------
   // Shared page state.
@@ -130,6 +161,7 @@ export default function Reports() {
 
   async function handleLogout() {
     if (isLoggingOut) return;
+
     setIsLoggingOut(true);
     setLogoutError(null);
 
@@ -183,23 +215,29 @@ export default function Reports() {
       setMapReports([]);
       setMapErrorMessage("Please sign in to load Map Reports.");
       setIsMapLoading(false);
+
       return () => {
         active = false;
       };
     }
 
     setIsMapLoading(true);
+
     void getAdminMapReports(userId)
       .then((data) => {
         if (!active) return;
+
         setMapReports(data);
         setMapErrorMessage(null);
       })
       .catch((error: unknown) => {
         if (!active) return;
+
         setMapReports([]);
         setMapErrorMessage(
-          error instanceof Error ? error.message : "Unable to load Map Reports.",
+          error instanceof Error
+            ? error.message
+            : "Unable to load Map Reports.",
         );
       })
       .finally(() => {
@@ -229,14 +267,17 @@ export default function Reports() {
     }
 
     setIsMapTargetManagementLoading(true);
+
     void getAdminMapReportTargetManagementState(userId, selectedMapReportId)
       .then((state) => {
         if (!active) return;
+
         setMapTargetManagement(state);
         setMapTargetManagementError(null);
       })
       .catch((error: unknown) => {
         if (!active) return;
+
         setMapTargetManagement(null);
         setMapTargetManagementError(
           error instanceof Error
@@ -257,7 +298,8 @@ export default function Reports() {
   const selectedReportPostId = selectedReport?.postId ?? null;
   const selectedReportType = selectedReport?.type ?? null;
 
-  // Load visibility only for the currently selected Community Post report.
+  // Load both visibility and soft-deletion state for the currently selected
+  // Community Post report.
   useEffect(() => {
     let active = true;
 
@@ -270,7 +312,7 @@ export default function Reports() {
     if (
       !userId ||
       selectedReportType !== "Post" ||
-      !selectedReportId ||
+      selectedReportId === null ||
       !selectedReportPostId
     ) {
       return () => {
@@ -279,21 +321,24 @@ export default function Reports() {
     }
 
     setReportedPostLoading(true);
+
     void getAdminCommunityPostModerationState(userId, selectedReportPostId)
       .then((postState) => {
         if (!active) return;
+
         setReportedPostState({
           reportId: selectedReportId,
           postId: selectedReportPostId,
           isHidden: postState.isHidden,
         });
+        setReportedPostDeleted(postState.isDeleted);
       })
       .catch((error: unknown) => {
         if (active) {
           setModerationError(
             error instanceof Error
               ? error.message
-              : "Unable to load the reported post's visibility.",
+              : "Unable to load the reported post's moderation state.",
           );
         }
       })
@@ -318,6 +363,7 @@ export default function Reports() {
 
     void Promise.resolve().then(() => {
       setSearchParams({}, { replace: true });
+
       if (!targetReport) {
         setDeepLinkNotice(`Report #${reportId} is no longer available.`);
         return;
@@ -349,6 +395,7 @@ export default function Reports() {
 
   const filteredReports = useMemo(() => {
     const search = searchTerm.toLowerCase().trim();
+
     return reports.filter((report) => {
       const matchesSearch = [
         report.reason,
@@ -358,16 +405,22 @@ export default function Reports() {
         report.description,
         report.type,
       ].some((value) => value.toLowerCase().includes(search));
-      const matchesType = typeFilter === "All" || report.type === typeFilter;
-      const matchesStatus = statusFilter === "All" || report.status === statusFilter;
+
+      const matchesType =
+        typeFilter === "All" || report.type === typeFilter;
+      const matchesStatus =
+        statusFilter === "All" || report.status === statusFilter;
+
       return matchesSearch && matchesType && matchesStatus;
     });
   }, [reports, searchTerm, typeFilter, statusFilter]);
 
   const filteredMapReports = useMemo(() => {
     const search = mapSearchTerm.toLowerCase().trim();
+
     return mapReports.filter((report) => {
       const snapshotText = JSON.stringify(report.targetSnapshot) || "";
+
       const matchesSearch = [
         String(report.id),
         String(report.targetId),
@@ -377,22 +430,36 @@ export default function Reports() {
         report.description ?? "",
         report.reporterDisplayName ?? "",
         snapshotText,
-        report.contextRouteId !== null ? `route ${report.contextRouteId}` : "",
+        report.contextRouteId !== null
+          ? `route ${report.contextRouteId}`
+          : "",
       ].some((value) => value.toLowerCase().includes(search));
-      const matchesType = mapTypeFilter === "All" || report.targetType === mapTypeFilter;
-      const matchesStatus = mapStatusFilter === "All" || report.status === mapStatusFilter;
+
+      const matchesType =
+        mapTypeFilter === "All" || report.targetType === mapTypeFilter;
+      const matchesStatus =
+        mapStatusFilter === "All" || report.status === mapStatusFilter;
+
       return matchesSearch && matchesType && matchesStatus;
     });
   }, [mapReports, mapSearchTerm, mapTypeFilter, mapStatusFilter]);
 
-  const pendingCount = reports.filter((report) => report.status === "Pending").length;
-  const mapPendingCount = mapReports.filter((report) => report.status === "Pending").length;
-  const activePendingCount = activeReportTab === "community" ? pendingCount : mapPendingCount;
+  const pendingCount = reports.filter(
+    (report) => report.status === "Pending",
+  ).length;
+  const mapPendingCount = mapReports.filter(
+    (report) => report.status === "Pending",
+  ).length;
+  const activePendingCount =
+    activeReportTab === "community" ? pendingCount : mapPendingCount;
 
   // ---------------------------------------------------------------------------
   // Community Reports actions.
   // ---------------------------------------------------------------------------
-  async function handleUpdateReportStatus(id: number, status: ReportStatus) {
+  async function handleUpdateReportStatus(
+    id: number,
+    status: ReportStatus,
+  ) {
     if (!userId) {
       setUpdateError("Please sign in to continue.");
       return;
@@ -412,6 +479,7 @@ export default function Reports() {
           updatedIds.has(report.id) ? { ...report, status } : report,
         ),
       );
+
       setSelectedReport((currentReport) =>
         currentReport && updatedIds.has(currentReport.id)
           ? { ...currentReport, status }
@@ -426,14 +494,19 @@ export default function Reports() {
       );
     } catch (error: unknown) {
       setUpdateError(
-        error instanceof Error ? error.message : "Unable to update the report status.",
+        error instanceof Error
+          ? error.message
+          : "Unable to update the report status.",
       );
     } finally {
       setIsUpdating(false);
     }
   }
 
-  async function handleSetReportedPostVisibility(isHidden: boolean) {
+  async function handleSetReportedPostVisibility(
+    isHidden: boolean,
+    adminNote: string,
+  ) {
     if (!userId || !selectedReport?.postId) {
       setModerationError("The reported post is unavailable.");
       return;
@@ -443,7 +516,22 @@ export default function Reports() {
       reportedPostState?.reportId !== selectedReport.id ||
       reportedPostState.postId !== selectedReport.postId
     ) {
-      setModerationError("The post's current visibility has not been loaded yet.");
+      setModerationError(
+        "The post's current moderation state has not been loaded yet.",
+      );
+      return;
+    }
+
+    let normalizedNote: string;
+
+    try {
+      normalizedNote = normalizeAndValidateAdminNote(adminNote);
+    } catch (error: unknown) {
+      setModerationError(
+        error instanceof Error
+          ? error.message
+          : "Enter a valid administrator note.",
+      );
       return;
     }
 
@@ -457,16 +545,20 @@ export default function Reports() {
         selectedReport.postId,
         isHidden,
         "reports_management",
+        normalizedNote,
       );
+
       setReportedPostState({
         reportId: selectedReport.id,
         postId: selectedReport.postId,
         isHidden,
       });
+      setReportedPostDeleted(false);
+
       setModerationNotice(
         isHidden
-          ? "The reported post has been hidden. Its report status was not changed."
-          : "The reported post has been restored. Its report status was not changed.",
+          ? "The reported post has been hidden. The administrator note was recorded, and the report status was not changed."
+          : "The reported post is visible again. The administrator note was recorded, and the report status was not changed.",
       );
     } catch (error: unknown) {
       setModerationError(
@@ -479,9 +571,32 @@ export default function Reports() {
     }
   }
 
-  async function handleDeleteReportedPost() {
+  async function handleSoftDeleteReportedPost(adminNote: string) {
     if (!userId || !selectedReport?.postId) {
       setModerationError("The reported post is unavailable.");
+      return;
+    }
+
+    if (
+      reportedPostState?.reportId !== selectedReport.id ||
+      reportedPostState.postId !== selectedReport.postId
+    ) {
+      setModerationError(
+        "The post's current moderation state has not been loaded yet.",
+      );
+      return;
+    }
+
+    let normalizedNote: string;
+
+    try {
+      normalizedNote = normalizeAndValidateAdminNote(adminNote);
+    } catch (error: unknown) {
+      setModerationError(
+        error instanceof Error
+          ? error.message
+          : "Enter a valid administrator note.",
+      );
       return;
     }
 
@@ -490,18 +605,89 @@ export default function Reports() {
     setModerationNotice(null);
 
     try {
-      await deleteAdminCommunityPost(userId, selectedReport.postId);
+      // The Reports Management source must use its own soft-delete RPC and
+      // audit metadata. It must not call the Post Management RPC.
+      await deleteAdminCommunityPost(
+        userId,
+        selectedReport.postId,
+        "reports_management",
+        normalizedNote,
+      );
+
       setReportedPostDeleted(true);
       setReportedPostState(null);
       setShowDeletePostConfirmation(false);
+
       setModerationNotice(
-        "The reported post was permanently deleted. The report status was not changed.",
+        "The reported post was soft-deleted. Its post record, comments, votes, reports, and photos are retained. The administrator note was recorded, and the report status was not changed.",
       );
     } catch (error: unknown) {
       setModerationError(
         error instanceof Error
           ? error.message
-          : "Unable to permanently delete the reported post.",
+          : "Unable to soft-delete the reported post.",
+      );
+    } finally {
+      setIsModeratingPost(false);
+    }
+  }
+
+  async function handleReinstateReportedPost(adminNote: string) {
+    if (!userId || !selectedReport?.postId) {
+      setModerationError("The reported post is unavailable.");
+      return;
+    }
+
+    if (!reportedPostDeleted) {
+      setModerationError(
+        "This post is not currently soft-deleted. Refresh its moderation state and try again.",
+      );
+      return;
+    }
+
+    let normalizedNote: string;
+
+    try {
+      normalizedNote = normalizeAndValidateAdminNote(adminNote);
+    } catch (error: unknown) {
+      setModerationError(
+        error instanceof Error
+          ? error.message
+          : "Enter a valid administrator note.",
+      );
+      return;
+    }
+
+    setIsModeratingPost(true);
+    setModerationError(null);
+    setModerationNotice(null);
+
+    try {
+      // Reinstate through the Reports Management path so its audit action
+      // cannot be mistaken for a Post Management action.
+      await restoreAdminCommunityPost(
+        userId,
+        selectedReport.postId,
+        "reports_management",
+        normalizedNote,
+      );
+
+      setReportedPostDeleted(false);
+      setReportedPostState({
+        reportId: selectedReport.id,
+        postId: selectedReport.postId,
+        isHidden: false,
+      });
+      setShowDeletePostConfirmation(false);
+
+      setModerationNotice(
+        "The reported post has been reinstated and is visible in the Community feed. The administrator note was recorded, and the report status was not changed.",
+      );
+    } catch (error: unknown) {
+      setModerationError(
+        error instanceof Error
+          ? error.message
+          : "Unable to reinstate the reported post.",
       );
     } finally {
       setIsModeratingPost(false);
@@ -536,7 +722,9 @@ export default function Reports() {
     const payload: AdminUserRestrictionPayload = {
       action: restrictionAction,
       durationSeconds,
-      ...(restrictionReason.trim() ? { reason: restrictionReason.trim() } : {}),
+      ...(restrictionReason.trim()
+        ? { reason: restrictionReason.trim() }
+        : {}),
     };
 
     setIsApplyingRestriction(true);
@@ -544,14 +732,23 @@ export default function Reports() {
     setModerationNotice(null);
 
     try {
-      await applyAdminUserRestriction(userId, selectedReport.reportedUserId, payload);
-      const actionLabels: Record<AdminUserRestrictionPayload["action"], string> = {
+      await applyAdminUserRestriction(
+        userId,
+        selectedReport.reportedUserId,
+        payload,
+      );
+
+      const actionLabels: Record<
+        AdminUserRestrictionPayload["action"],
+        string
+      > = {
         mute: "muted",
         unmute: "unmuted",
         ban_temporary: "temporarily banned",
         ban_permanent: "permanently banned",
         unban: "unbanned",
       };
+
       setModerationNotice(
         `The reported user has been ${actionLabels[restrictionAction]}. The report status was not changed.`,
       );
@@ -568,7 +765,7 @@ export default function Reports() {
   }
 
   // ---------------------------------------------------------------------------
-  // Map Reports actions.
+  // Map Reports actions. Unchanged.
   // ---------------------------------------------------------------------------
   function openMapReportDetails(report: AdminMapReportRecord) {
     setSelectedReport(null);
@@ -582,6 +779,7 @@ export default function Reports() {
 
   function closeMapReportDetails() {
     if (isUpdatingMapReport || isApplyingMapTargetAction) return;
+
     setSelectedMapReport(null);
     setMapAdminNote("");
     setMapUpdateError(null);
@@ -608,7 +806,9 @@ export default function Reports() {
       return;
     }
 
-    const action: AdminMapReportTargetAction | null = mapTargetManagement.availableAction;
+    const action: AdminMapReportTargetAction | null =
+      mapTargetManagement.availableAction;
+
     if (action !== "archive" && action !== "reinstate") {
       setMapUpdateError(
         "No Archive or Re-instate action is currently available for this target.",
@@ -617,18 +817,23 @@ export default function Reports() {
     }
 
     const normalizedNote = mapAdminNote.trim();
+
     if (!normalizedNote) {
       setMapUpdateError(
         "Enter an administrator note before archiving or reinstating the reported target.",
       );
       return;
     }
-    if (normalizedNote.length > 2000) {
-      setMapUpdateError("The administrator note must not exceed 2000 characters.");
+
+    if (normalizedNote.length > ADMIN_NOTE_MAX_LENGTH) {
+      setMapUpdateError(
+        `The administrator note must not exceed ${ADMIN_NOTE_MAX_LENGTH} characters.`,
+      );
       return;
     }
 
     const reportId = selectedMapReport.id;
+
     setIsApplyingMapTargetAction(true);
     setMapUpdateError(null);
     setMapUpdateNotice(null);
@@ -641,15 +846,24 @@ export default function Reports() {
         action,
         normalizedNote,
       );
+
       setMapAdminNote("");
-      const actionLabel = action === "archive" ? "archived" : "re-instated";
-      const recipientLabel = result.notificationRecipientCount === 1 ? "reporter" : "reporters";
+
+      const actionLabel =
+        action === "archive" ? "archived" : "re-instated";
+      const recipientLabel =
+        result.notificationRecipientCount === 1
+          ? "reporter"
+          : "reporters";
+
       setMapUpdateNotice(
         `The reported target was ${actionLabel}. ${result.notificationRecipientCount} eligible ${recipientLabel} notified. The Map Report remains Pending until you Confirm or Dismiss it.`,
       );
 
       try {
-        const refreshedState = await getAdminMapReportTargetManagementState(userId, reportId);
+        const refreshedState =
+          await getAdminMapReportTargetManagementState(userId, reportId);
+
         setMapTargetManagement(refreshedState);
       } catch {
         setMapTargetManagement(null);
@@ -659,7 +873,9 @@ export default function Reports() {
       }
     } catch (error: unknown) {
       setMapUpdateError(
-        error instanceof Error ? error.message : "Unable to apply the target action.",
+        error instanceof Error
+          ? error.message
+          : "Unable to apply the target action.",
       );
     } finally {
       setIsApplyingMapTargetAction(false);
@@ -673,10 +889,12 @@ export default function Reports() {
       setMapUpdateError("The selected Map Report is unavailable.");
       return;
     }
+
     if (selectedMapReport.status !== "Pending") {
       setMapUpdateError("Only pending Map Reports can be updated.");
       return;
     }
+
     if (
       status === "Reviewed" &&
       (!mapTargetManagement ||
@@ -691,23 +909,37 @@ export default function Reports() {
     }
 
     const normalizedNote = mapAdminNote.trim();
-    if (normalizedNote.length > 2000) {
-      setMapUpdateError("The administrator note must not exceed 2000 characters.");
+
+    if (normalizedNote.length > ADMIN_NOTE_MAX_LENGTH) {
+      setMapUpdateError(
+        `The administrator note must not exceed ${ADMIN_NOTE_MAX_LENGTH} characters.`,
+      );
       return;
     }
+
     if (status === "Dismissed" && !normalizedNote) {
-      setMapUpdateError("Enter an administrator note before dismissing this Map Report.");
+      setMapUpdateError(
+        "Enter an administrator note before dismissing this Map Report.",
+      );
       return;
     }
 
     const reportId = selectedMapReport.id;
-    const savedAdminNote = status === "Dismissed" ? normalizedNote : null;
+    const savedAdminNote =
+      status === "Dismissed" ? normalizedNote : null;
+
     setIsUpdatingMapReport(true);
     setMapUpdateError(null);
     setMapUpdateNotice(null);
 
     try {
-      await updateAdminMapReportStatus(userId, reportId, status, savedAdminNote);
+      await updateAdminMapReportStatus(
+        userId,
+        reportId,
+        status,
+        savedAdminNote,
+      );
+
       const optimisticallyUpdatedReport: AdminMapReportRecord = {
         ...selectedMapReport,
         status,
@@ -719,6 +951,7 @@ export default function Reports() {
           report.id === reportId ? optimisticallyUpdatedReport : report,
         ),
       );
+
       setSelectedMapReport(optimisticallyUpdatedReport);
       setMapTargetManagement((currentState) =>
         currentState?.reportId === reportId
@@ -730,6 +963,7 @@ export default function Reports() {
             }
           : currentState,
       );
+
       setMapAdminNote("");
       setMapUpdateNotice(
         status === "Reviewed"
@@ -739,11 +973,18 @@ export default function Reports() {
 
       try {
         const refreshedReports = await getAdminMapReports(userId);
+
         setMapReports(refreshedReports);
-        const refreshedSelectedReport = refreshedReports.find((report) => report.id === reportId);
+
+        const refreshedSelectedReport = refreshedReports.find(
+          (report) => report.id === reportId,
+        );
+
         if (refreshedSelectedReport) {
           setSelectedMapReport((currentReport) =>
-            currentReport?.id === reportId ? refreshedSelectedReport : currentReport,
+            currentReport?.id === reportId
+              ? refreshedSelectedReport
+              : currentReport,
           );
         }
       } catch {
@@ -755,7 +996,9 @@ export default function Reports() {
       }
     } catch (error: unknown) {
       setMapUpdateError(
-        error instanceof Error ? error.message : "Unable to update the Map Report.",
+        error instanceof Error
+          ? error.message
+          : "Unable to update the Map Report.",
       );
     } finally {
       setIsUpdatingMapReport(false);
@@ -771,6 +1014,8 @@ export default function Reports() {
     setUpdateError(null);
     setModerationError(null);
     setModerationNotice(null);
+    setReportedPostState(null);
+    setReportedPostDeleted(false);
     setShowDeletePostConfirmation(false);
     setRestrictionAction("mute");
     setRestrictionDuration("86400");
@@ -778,15 +1023,28 @@ export default function Reports() {
   }
 
   function closeReportDetails() {
+    if (isModeratingPost || isApplyingRestriction || isUpdating) return;
+
     setSelectedReport(null);
     setUpdateError(null);
     setModerationError(null);
     setModerationNotice(null);
+    setReportedPostState(null);
+    setReportedPostDeleted(false);
     setShowDeletePostConfirmation(false);
   }
 
   function handleReportTabChange(tab: ReportTab) {
-    if (isUpdating || isUpdatingMapReport || isApplyingMapTargetAction) return;
+    if (
+      isUpdating ||
+      isModeratingPost ||
+      isApplyingRestriction ||
+      isUpdatingMapReport ||
+      isApplyingMapTargetAction
+    ) {
+      return;
+    }
+
     setActiveReportTab(tab);
     setSelectedReport(null);
     setSelectedMapReport(null);
@@ -859,7 +1117,13 @@ export default function Reports() {
             activeTab={activeReportTab}
             communityPendingCount={pendingCount}
             mapPendingCount={mapPendingCount}
-            disabled={isUpdating || isUpdatingMapReport || isApplyingMapTargetAction}
+            disabled={
+              isUpdating ||
+              isModeratingPost ||
+              isApplyingRestriction ||
+              isUpdatingMapReport ||
+              isApplyingMapTargetAction
+            }
             onChange={handleReportTabChange}
           />
 
@@ -915,11 +1179,22 @@ export default function Reports() {
           restrictionReason={restrictionReason}
           isApplyingRestriction={isApplyingRestriction}
           onClose={closeReportDetails}
-          onUpdateStatus={(id, status) => void handleUpdateReportStatus(id, status)}
-          onSetPostVisibility={(isHidden) => void handleSetReportedPostVisibility(isHidden)}
-          onDeletePost={() => void handleDeleteReportedPost()}
+          onUpdateStatus={(id, status) =>
+            void handleUpdateReportStatus(id, status)
+          }
+          onSetPostVisibility={(isHidden, adminNote) =>
+            void handleSetReportedPostVisibility(isHidden, adminNote)
+          }
+          onDeletePost={(adminNote) =>
+            void handleSoftDeleteReportedPost(adminNote)
+          }
+          onRestoreDeletedPost={(adminNote) =>
+            void handleReinstateReportedPost(adminNote)
+          }
           onShowDeletePostConfirmation={setShowDeletePostConfirmation}
-          onApplyUserRestriction={() => void handleApplyReportedUserRestriction()}
+          onApplyUserRestriction={() =>
+            void handleApplyReportedUserRestriction()
+          }
           onRestrictionActionChange={setRestrictionAction}
           onRestrictionDurationChange={setRestrictionDuration}
           onRestrictionReasonChange={setRestrictionReason}
@@ -942,8 +1217,12 @@ export default function Reports() {
           onRetryTargetManagement={() =>
             setMapTargetManagementRetryCount((count) => count + 1)
           }
-          onApplyTargetAction={() => void handleApplyMapReportTargetAction()}
-          onUpdateStatus={(status) => void handleUpdateMapReportStatus(status)}
+          onApplyTargetAction={() =>
+            void handleApplyMapReportTargetAction()
+          }
+          onUpdateStatus={(status) =>
+            void handleUpdateMapReportStatus(status)
+          }
         />
       )}
     </div>

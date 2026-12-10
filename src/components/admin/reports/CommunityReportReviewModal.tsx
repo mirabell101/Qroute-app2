@@ -1,10 +1,13 @@
+import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, X } from "lucide-react";
+
 import AccountAvatar from "@/components/account/AccountAvatar";
 import type {
   AdminReportRecord,
   AdminUserRestrictionPayload,
 } from "@/lib/admin/types";
 import type { ReportStatus } from "@/pages/admin/reports/reportsModel";
+
 import CommunityPostPreview from "./CommunityPostPreview";
 import ReportedPostModerationPanel from "./ReportedPostModerationPanel";
 import ReportedUserModerationPanel from "./ReportedUserModerationPanel";
@@ -31,13 +34,22 @@ interface CommunityReportReviewModalProps {
   restrictionDuration: string;
   restrictionReason: string;
   isApplyingRestriction: boolean;
+
   onClose: () => void;
   onUpdateStatus: (id: number, status: ReportStatus) => void;
-  onSetPostVisibility: (isHidden: boolean) => void;
-  onDeletePost: () => void;
+
+  onSetPostVisibility: (
+    isHidden: boolean,
+    adminNote: string,
+  ) => void;
+  onDeletePost: (adminNote: string) => void;
+  onRestoreDeletedPost: (adminNote: string) => void;
   onShowDeletePostConfirmation: (show: boolean) => void;
+
   onApplyUserRestriction: () => void;
-  onRestrictionActionChange: (value: AdminUserRestrictionPayload["action"]) => void;
+  onRestrictionActionChange: (
+    value: AdminUserRestrictionPayload["action"],
+  ) => void;
   onRestrictionDurationChange: (value: string) => void;
   onRestrictionReasonChange: (value: string) => void;
 }
@@ -62,6 +74,7 @@ export default function CommunityReportReviewModal({
   onUpdateStatus,
   onSetPostVisibility,
   onDeletePost,
+  onRestoreDeletedPost,
   onShowDeletePostConfirmation,
   onApplyUserRestriction,
   onRestrictionActionChange,
@@ -69,6 +82,14 @@ export default function CommunityReportReviewModal({
   onRestrictionReasonChange,
 }: CommunityReportReviewModalProps) {
   const isPostReport = report.type === "Post";
+
+  const [adminNote, setAdminNote] = useState("");
+
+  // Do not carry a moderation note from one report to another.
+  useEffect(() => {
+    setAdminNote("");
+    onShowDeletePostConfirmation(false);
+  }, [report.id, report.postId, onShowDeletePostConfirmation]);
 
   return (
     <div
@@ -84,13 +105,17 @@ export default function CommunityReportReviewModal({
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div>
-            <h3 id="report-modal-title" className="text-xl font-bold text-[#102E4D]">
+            <h3
+              id="report-modal-title"
+              className="text-xl font-bold text-[#102E4D]"
+            >
               Review Report
             </h3>
             <p className="mt-1 text-sm text-slate-500">
               Review the details before deciding on the report.
             </p>
           </div>
+
           <button
             type="button"
             aria-label="Close report details"
@@ -104,9 +129,15 @@ export default function CommunityReportReviewModal({
         <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
           <div className="space-y-4">
             <div className="flex items-center gap-3 rounded-xl bg-orange-50 p-4">
-              <AlertTriangle size={22} className="shrink-0 text-orange-600" />
+              <AlertTriangle
+                size={22}
+                className="shrink-0 text-orange-600"
+              />
+
               <div>
-                <p className="font-semibold text-slate-800">{report.reason}</p>
+                <p className="font-semibold text-slate-800">
+                  {report.reason}
+                </p>
                 <p className="mt-1 text-xs text-slate-500">
                   Report target: {report.type}
                 </p>
@@ -120,9 +151,11 @@ export default function CommunityReportReviewModal({
                     Reported Community Post
                   </h4>
                   <p className="mt-1 text-xs text-slate-500">
-                    Preview of the actual post as displayed in the Community feed.
+                    Preview of the reported post, including its moderation
+                    status.
                   </p>
                 </div>
+
                 <CommunityPostPreview
                   postId={report.postId ?? null}
                   expectedUserId={adminUserId}
@@ -133,6 +166,7 @@ export default function CommunityReportReviewModal({
                   }
                   isDeleted={reportedPostDeleted}
                 />
+
                 {report.reportedContent && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -162,11 +196,13 @@ export default function CommunityReportReviewModal({
                       username: null,
                       displayName: report.reportedUser,
                       profilePhotoUrl: report.reportedUserProfilePhotoUrl,
-                      googleProfilePhotoUrl: report.reportedUserGoogleProfilePhotoUrl,
+                      googleProfilePhotoUrl:
+                        report.reportedUserGoogleProfilePhotoUrl,
                     }}
                     className="h-24 w-24 bg-[#DCE9F7] text-[#102E4D]"
                     iconSize={44}
                   />
+
                   <p className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">
                     Reported User
                   </p>
@@ -180,11 +216,16 @@ export default function CommunityReportReviewModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="rounded-xl bg-[#F4F8FC] p-4">
                 <p className="text-xs text-slate-500">Date submitted</p>
-                <p className="mt-1 font-semibold text-[#102E4D]">{report.date}</p>
+                <p className="mt-1 font-semibold text-[#102E4D]">
+                  {report.date}
+                </p>
               </div>
+
               <div className="rounded-xl bg-[#F4F8FC] p-4">
                 <p className="text-xs text-slate-500">Current status</p>
-                <p className="mt-1 font-semibold text-[#102E4D]">{report.status}</p>
+                <p className="mt-1 font-semibold text-[#102E4D]">
+                  {report.status}
+                </p>
               </div>
             </div>
 
@@ -193,12 +234,13 @@ export default function CommunityReportReviewModal({
                 Report details
               </p>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">
-                {report.description?.trim() || "No additional details provided."}
+                {report.description?.trim() ||
+                  "No additional details provided."}
               </p>
             </div>
           </div>
 
-          {report.type === "Post" && (
+          {isPostReport && (
             <ReportedPostModerationPanel
               reportId={report.id}
               postId={report.postId ?? null}
@@ -207,9 +249,12 @@ export default function CommunityReportReviewModal({
               isLoading={reportedPostLoading}
               isModerating={isModeratingPost}
               showDeleteConfirmation={showDeletePostConfirmation}
+              adminNote={adminNote}
+              onAdminNoteChange={setAdminNote}
               onSetVisibility={onSetPostVisibility}
               onShowDeleteConfirmation={onShowDeletePostConfirmation}
               onDelete={onDeletePost}
+              onRestoreDeleted={onRestoreDeletedPost}
             />
           )}
 
@@ -229,15 +274,20 @@ export default function CommunityReportReviewModal({
 
           {report.type === "Comment" && (
             <section className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <h4 className="font-semibold text-[#102E4D]">Comment moderation</h4>
+              <h4 className="font-semibold text-[#102E4D]">
+                Comment moderation
+              </h4>
               <p className="mt-1 text-sm leading-5 text-slate-600">
-                Hide and delete actions are not available for comments yet. You can still dismiss or mark this report Reviewed independently.
+                Hide and delete actions are not available for comments yet.
+                You can still dismiss or mark this report Reviewed
+                independently.
               </p>
             </section>
           )}
 
           {(moderationError || moderationNotice) && (
             <div
+              role={moderationError ? "alert" : "status"}
               className={`mt-4 rounded-lg px-4 py-3 text-sm ${
                 moderationError
                   ? "border border-red-200 bg-red-50 text-red-800"
@@ -249,14 +299,19 @@ export default function CommunityReportReviewModal({
           )}
 
           {updateError && (
-            <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <p
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
               {updateError}
             </p>
           )}
 
           {report.status === "Pending" && (
             <p className="mt-5 text-xs leading-5 text-slate-500">
-              Mark Reviewed updates every pending report for this exact reported target. Dismiss affects only this report. Neither action changes the underlying post or user moderation state.
+              Mark Reviewed updates every pending report for this exact
+              reported target. Dismiss affects only this report. Neither
+              action changes the underlying post or user moderation state.
             </p>
           )}
         </div>
@@ -280,6 +335,7 @@ export default function CommunityReportReviewModal({
               >
                 Dismiss
               </button>
+
               <button
                 type="button"
                 disabled={isUpdating}
@@ -292,7 +348,11 @@ export default function CommunityReportReviewModal({
             </>
           ) : (
             <div className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-medium text-slate-600">
-              {report.status === "Reviewed" ? <CheckCircle2 size={16} /> : <Clock size={16} />}
+              {report.status === "Reviewed" ? (
+                <CheckCircle2 size={16} />
+              ) : (
+                <Clock size={16} />
+              )}
               {report.status}
             </div>
           )}

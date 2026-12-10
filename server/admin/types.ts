@@ -119,13 +119,13 @@ export interface AdminCommunityPostRecord {
   photo_paths: string[];
 
   is_hidden: boolean;
+  is_deleted: boolean;
   created_at: string;
 
   comment_count: number;
   upvotes: number;
   downvotes: number;
 }
-
 
 export interface AdminRouteStopPayload {
   kind: "terminal" | "stop";

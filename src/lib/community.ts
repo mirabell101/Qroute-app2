@@ -55,6 +55,7 @@ export interface CommunityPost {
   comment_count: number;
   upvotes: number;
   downvotes: number;
+  is_deleted?: boolean;
 }
 
 export interface CommunityPostPhoto {
