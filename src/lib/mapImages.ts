@@ -48,10 +48,20 @@ interface PublicImageRpcClient {
   }>;
 }
 
+function isPositiveSafeInteger(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0
+  );
+}
+
 function normalizeIds(ids: number[]): number[] {
-  return [...new Set(
-    ids.filter((id) => Number.isSafeInteger(id) && id > 0),
-  )];
+  return [
+    ...new Set(
+      ids.filter((id) => isPositiveSafeInteger(id)),
+    ),
+  ];
 }
 
 export function validateImage(file: File): string | null {
@@ -151,22 +161,47 @@ export async function getPointImages(
   return result;
 }
 
-// Upload a photo for an existing terminal/stop. Returns an error message, or null on success.
-export async function attachMapImage(
+export interface AttachMapImageResult {
+  id: number | null;
+  error: string | null;
+}
+
+/**
+ * Uploads a photograph for an existing stop or terminal into the private
+ * source bucket and inserts its moderation row.
+ *
+ * Returns the exact map_images.id from the INSERT. This lets an administrator
+ * approve only the image created by this upload, without querying a location's
+ * image list and trying to infer which row is new.
+ *
+ * `created_by` is explicitly set to the authenticated uploader. This matters
+ * for administrators because the current moderation trigger's trusted-admin
+ * branch returns before its contributor-only created_by assignment.
+ * The trigger still sets/overwrites created_by from auth.uid() for ordinary
+ * contributors.
+ *
+ * Publication remains a separate server-side moderation step. This helper
+ * never writes public_storage_path and never uploads to the public bucket.
+ */
+export async function attachMapImageWithId(
   kind: SubmittableKind,
   pointId: number,
   file: File,
   caption: string | null = null,
-): Promise<string | null> {
+): Promise<AttachMapImageResult> {
   const problem = validateImage(file);
-  if (problem) return problem;
+  if (problem) return { id: null, error: problem };
 
-  if (!Number.isSafeInteger(pointId) || pointId < 1) {
-    return "A valid location is required.";
+  if (!isPositiveSafeInteger(pointId)) {
+    return { id: null, error: "A valid stop or terminal is required." };
   }
 
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return "Please sign in to upload a photo.";
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+
+  if (authError) return { id: null, error: authError.message };
+  if (!auth.user) {
+    return { id: null, error: "Please sign in to upload a photo." };
+  }
 
   const extension =
     file.type === "image/png"
@@ -175,7 +210,8 @@ export async function attachMapImage(
         ? "webp"
         : "jpg";
 
-  // Folder name must equal the user's id (enforced by the private Storage policy).
+  // The folder name must equal the authenticated user's ID, as enforced
+  // by the existing private Storage upload policy.
   const path = `${auth.user.id}/${kind}/${crypto.randomUUID()}.${extension}`;
 
   const { error: uploadError } = await supabase.storage
@@ -185,22 +221,51 @@ export async function attachMapImage(
       upsert: false,
     });
 
-  if (uploadError) return uploadError.message;
-
-  const { error: insertError } = await supabase.from("map_images").insert({
-    terminal_id: kind === "terminal" ? pointId : null,
-    stop_id: kind === "stop" ? pointId : null,
-    storage_path: path,
-    caption,
-  });
-
-  if (insertError) {
-    // Clean up the orphaned private object if its metadata row was not created.
-    await supabase.storage.from(PRIVATE_BUCKET).remove([path]);
-    return insertError.message;
+  if (uploadError) {
+    return { id: null, error: uploadError.message };
   }
 
-  return null;
+  const { data: insertedImage, error: insertError } = await supabase
+    .from("map_images")
+    .insert({
+      terminal_id: kind === "terminal" ? pointId : null,
+      stop_id: kind === "stop" ? pointId : null,
+      storage_path: path,
+      caption,
+      created_by: auth.user.id,
+    })
+    .select("id")
+    .single();
+
+  if (insertError) {
+    // Clean up the private source object if the database insert fails.
+    await supabase.storage.from(PRIVATE_BUCKET).remove([path]);
+    return { id: null, error: insertError.message };
+  }
+
+  if (!isPositiveSafeInteger(insertedImage.id)) {
+    return {
+      id: null,
+      error: "The image was uploaded, but its database ID could not be confirmed.",
+    };
+  }
+
+  return { id: insertedImage.id, error: null };
+}
+
+/**
+ * Backward-compatible wrapper for existing upload callers that only need an
+ * error message. Keep those callers unchanged while the direct-admin route
+ * workflow uses attachMapImageWithId() to moderate the exact inserted row.
+ */
+export async function attachMapImage(
+  kind: SubmittableKind,
+  pointId: number,
+  file: File,
+  caption: string | null = null,
+): Promise<string | null> {
+  const result = await attachMapImageWithId(kind, pointId, file, caption);
+  return result.error;
 }
 
 export interface SubmitPointInput {
@@ -224,7 +289,9 @@ export async function submitMapPoint(
   input: SubmitPointInput,
   file: File | null,
 ): Promise<SubmitPointResult> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+
+  if (authError) throw new Error(authError.message);
   if (!auth.user) {
     throw new Error("Please sign in to submit a location.");
   }

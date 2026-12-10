@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import Contribution from "@/pages/registered-user/contribution/contribution";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import { RouteManagementMap } from "@/components/map/RouteManagementMap";
@@ -66,6 +67,7 @@ export default function RouteManagement() {
   const navigate = useNavigate();
   const { userId, account } = useAccountProfile();
 
+  const [showContributionModal, setShowContributionModal] = useState(false);
   // ----------------------------------------------------------
   // CREATED AT DATE
   // ----------------------------------------------------------
@@ -788,6 +790,7 @@ function formatRecordCreatedAt(value: string): string {
           {/* PAGE TITLE AND SUMMARY */}
           <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="flex w-fit items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
                 <RouteIcon size={20} />
               </div>
@@ -798,6 +801,29 @@ function formatRecordCreatedAt(value: string): string {
                 </p>
               </div>
             </div>
+            {isAdmin && (
+  <button
+    type="button"
+    onClick={() => setShowContributionModal(true)}
+    className="inline-flex min-h-[64px] items-center gap-3 rounded-xl bg-[#102E4D] px-5 py-3 text-white shadow-sm transition-colors hover:bg-[#19476D]"
+  >
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10">
+      <MapPin size={19} />
+    </span>
+
+    <span className="text-left">
+      <span className="block text-sm font-semibold">
+        Add Map Details
+      </span>
+
+      <span className="mt-0.5 block text-xs text-white/75">
+        Add a terminal, create a route, or propose route changes.
+      </span>
+    </span>
+
+    <Plus size={18} className="shrink-0" />
+  </button>
+)}
           </section>
 
           {/* ERRORS */}
@@ -2258,6 +2284,22 @@ function formatRecordCreatedAt(value: string): string {
           </section>
         </div>
       )}
+      {showContributionModal && userId && (
+      <Contribution
+        currentUserId={userId}
+        isAdmin={isAdmin}
+        onLogout={() => {
+          void handleLogout();
+        }}
+        modalOnly
+        onModalOnlyClose={() => {
+          setShowContributionModal(false);
+        }}
+        onModalOnlySubmitted={() => {
+          refreshData();
+        }}
+      />
+    )}
     </div>
   );
 }

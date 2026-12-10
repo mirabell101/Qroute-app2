@@ -7,15 +7,8 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import {
-  Plus,
-} from "lucide-react";
-
-import MapHeader from "@/components/map-layout/MapHeader";
-import ProfileDropdown from "@/components/account/profiledropdown";
-import { AppSidebar } from "@/components/sidebar";
-
-import ContributionHistory from "@/components/contributions/ContributionHistory";
+import ContributionPageContent from "@/components/contributions/ContributionPageContent";
+import ContributionSuccessNotice from "@/components/contributions/ContributionSuccessNotice";
 import ContributionFormModal from "@/components/contributions/ContributionFormModal";
 
 import type {
@@ -30,9 +23,44 @@ import type {
 } from "@/components/contributions/PhotoUploadGrid";
 
 import {
+  existingPointTypeLabel,
+  getCoordinates,
+  getPointStopNumber,
+  hasContributionModalRequest,
+  parseRouteChangeProposalNotification,
+  routePointTypeLabel,
+  safeColor,
+  toPhotoPreviews,
+  toRoutePoint,
+} from "@/components/contributions/contributionUtils";
+
+import {
+  MAX_PHOTOS,
+  MAX_ROUTE_POINTS,
+  MAX_PROPOSED_ROUTE_POINTS,
+} from "@/components/contributions/contributionTypes";
+
+import type {
+  AutomaticBasePoint,
+  AutomaticAdditionPoint,
+  Coordinates,
+  FormAction,
+  PhotoItem,
+  RouteChangePointEdit,
+  RoutePoint,
+} from "@/components/contributions/contributionTypes";
+
+import {
+  moderateAdminMapImage,
+  updateRouteManagementRecord,
+} from "@/lib/adminApi";
+
+import {
   attachMapImage,
+  attachMapImageWithId,
   validateImage,
 } from "@/lib/mapImages";
+
 import {
   attachRouteChangeProposalImage,
   submitRouteChangeProposalWithEdits,
@@ -54,7 +82,6 @@ import type {
   PointInput,
   PointKind,
   RouteChangePointInput,
-  StopKind,
   TransportTypeOption,
   TransportVariantOption,
 } from "@/lib/contributions";
@@ -63,191 +90,26 @@ import {
   buildAutomaticRouteSequence,
   suggestExtendedRouteName,
 } from "@/lib/routePlacement";
-import type {
-  RoutePlacementPoint,
-} from "@/lib/routePlacement";
 
 interface ContributionProps {
   isAdmin?: boolean;
   currentUserId: string;
   onLogout: () => void;
-}
-
-type Coordinates = [number, number];
-type FormAction = "terminal" | "route" | "modify_route";
-
-interface PhotoItem {
-  file: File;
-  previewUrl: string;
-}
-
-interface NotificationShortcut {
-  relatedEntityType?: unknown;
-  relatedEntityId?: unknown;
-  metadata?: unknown;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  );
-}
-
-function parsePositiveProposalId(value: unknown): number | null {
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string" && /^[1-9]\d*$/.test(value)
-        ? Number(value)
-        : NaN;
-
-  return Number.isSafeInteger(parsed) && parsed > 0
-    ? parsed
-    : null;
-}
-
-/**
- * Extracts only route-change proposal notifications.
- *
- * The proposal ID comes from relatedEntityId, with metadata.proposal_id
- * retained as a fallback for older or differently shaped notifications.
- */
-function parseRouteChangeProposalNotification(
-  state: unknown,
-): number | null {
-  if (!isRecord(state)) {
-    return null;
-  }
-
-  const rawShortcut = state.notificationShortcut;
-
-  if (!isRecord(rawShortcut)) {
-    return null;
-  }
-
-  const shortcut = rawShortcut as NotificationShortcut;
-
-  if (
-    typeof shortcut.relatedEntityType !== "string" ||
-    shortcut.relatedEntityType.trim().toLowerCase() !==
-      "route_change_proposal"
-  ) {
-    return null;
-  }
-
-  const metadata = isRecord(shortcut.metadata)
-    ? shortcut.metadata
-    : null;
-
-  return (
-    parsePositiveProposalId(shortcut.relatedEntityId) ??
-    parsePositiveProposalId(metadata?.proposal_id) ??
-    parsePositiveProposalId(metadata?.proposalId)
-  );
-}
-
-function toPhotoPreviews(photos: PhotoItem[]): PhotoPreview[] {
-  return photos.map((photo) => ({
-    previewUrl: photo.previewUrl,
-    fileName: photo.file.name,
-  }));
-}
-
-interface RouteChangePointEdit {
-  name: string;
-  photos: PhotoItem[];
-  latitude?: number;
-  longitude?: number;
-}
-
-interface RoutePoint {
-  key: string;
-  kind: PointKind;
-  existingId: number | null;
-  name: string;
-  description: string;
-  stopType: StopKind;
-  latitude: number;
-  longitude: number;
-  photos: PhotoItem[];
-  /** Canonical order of the original route point replaced by this new point. */
-  replacesPointKey?: string;
-}
-
-interface AutomaticBasePoint extends RoutePlacementPoint {
-  source: "base";
-  kind: PointKind;
-  existingId: number;
-  point: ExistingPoint;
-}
-
-interface AutomaticAdditionPoint extends RoutePlacementPoint {
-  source: "addition";
-  kind: PointKind;
-  existingId: number | null;
-  point: RoutePoint;
-}
-
-const MAX_PHOTOS = 3;
-const MAX_ROUTE_POINTS = 60;
-const MAX_PROPOSED_ROUTE_POINTS = 100;
-
-function safeColor(color: string | undefined) {
-  return color && /^#[0-9a-fA-F]{3,8}$/.test(color)
-    ? color
-    : "#12395A";
-}
-
-function existingPointTypeLabel(point: ExistingPoint) {
-  if (point.kind === "terminal") return "Terminal";
-  return point.stopType === "train_station" ? "Station" : "Stop";
-}
-
-function routePointTypeLabel(point: RoutePoint) {
-  if (point.kind === "terminal") return "Terminal";
-  return point.stopType === "train_station" ? "Station" : "Stop";
-}
-
-function getPointStopNumber(
-  points: readonly { kind: PointKind }[],
-  index: number
-): number | null {
-  if (points[index]?.kind !== "stop") return null;
-  return points
-    .slice(0, index + 1)
-    .filter((point) => point.kind === "stop")
-    .length;
-}
-
-function getCoordinates(
-  points: readonly { latitude: number; longitude: number }[]
-): Coordinates[] {
-  return points.map(({ latitude, longitude }) => [latitude, longitude]);
-}
-
-function toRoutePoint(point: ExistingPoint): RoutePoint {
-  return {
-    key: pointKey(point.kind, point.id),
-    kind: point.kind,
-    existingId: point.id,
-    name: point.name,
-    description: "",
-    stopType: point.stopType === "train_station" ? "train_station" : "road_stop",
-    latitude: point.latitude,
-    longitude: point.longitude,
-    photos: [],
-  };
+  modalOnly?: boolean;
+  onModalOnlyClose?: () => void;
+  onModalOnlySubmitted?: () => void;
 }
 
 export default function Contribution({
   currentUserId,
   isAdmin = false,
   onLogout,
+  modalOnly = false,
+  onModalOnlyClose,
+  onModalOnlySubmitted,
 }: ContributionProps) {
   // ==========================================================
-  // ROUTER + NOTIFICATION SHORTCUT
+  // ROUTER + NAVIGATION SHORTCUTS
   // ==========================================================
 
   const location = useLocation();
@@ -261,28 +123,41 @@ export default function Contribution({
       ? `${location.key}:route-change-proposal:${notificationProposalId}`
       : null;
 
+  const openContributionModalRequested =
+    hasContributionModalRequest(location.state);
+
+  const contributionModalNavigationAttemptKey =
+    openContributionModalRequested
+      ? `${location.key}:open-contribution-modal`
+      : null;
+
   // ==========================================================
   // PAGE AND MODAL STATE
   // ==========================================================
 
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useState(modalOnly);
   const [showValidation, setShowValidation] = useState(false);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Draft mode and fields
-  const [formAction, setFormAction] = useState<FormAction>("terminal");
+  // Draft mode and fields.
+  const [formAction, setFormAction] =
+    useState<FormAction>("terminal");
+
   const isRouteChange = formAction === "modify_route";
   const kind = formAction === "terminal" ? "terminal" : "route";
+
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [routeNameEdited, setRouteNameEdited] = useState(false);
 
-  // Vehicle and route selection
+  // Vehicle and route selection.
   const [vehicleTypeId, setVehicleTypeId] = useState("");
   const [variantId, setVariantId] = useState("");
-  const [selectedExistingRouteId, setSelectedExistingRouteId] = useState("");
+  const [selectedExistingRouteId, setSelectedExistingRouteId] =
+    useState("");
+
   const [types, setTypes] = useState<TransportTypeOption[]>([]);
   const [variants, setVariants] = useState<TransportVariantOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
@@ -292,37 +167,51 @@ export default function Contribution({
   const [existingRoutes, setExistingRoutes] = useState<ExistingRoute[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [existingError, setExistingError] = useState("");
+
   const catalogRequestId = useRef(0);
 
-  // Map and route draft
+  // Map and route draft.
   const [pin, setPin] = useState<Coordinates | null>(null);
   const [routePoints, setRoutePoints] = useState<RoutePoint[]>([]);
 
   // Draft-only edits for original points in the approved route.
-  // These are stored with the proposal and never mutate shared rows while pending.
+  // Contributors keep these edits pending until approval.
+  // Administrators apply these edits directly on submission.
   const [routeChangeEdits, setRouteChangeEdits] = useState<
     Record<string, RouteChangePointEdit>
   >({});
 
-  // Original route points marked for removal or replacement in this proposal.
-  // These changes remain pending and do not mutate shared locations before approval.
-  const [routeChangeRemovedKeys, setRouteChangeRemovedKeys] = useState<string[]>([]);
+  // Original route points marked for removal or replacement.
+  // Contributors keep these changes pending until approval.
+  // Administrators apply the final route sequence directly.
+  const [routeChangeRemovedKeys, setRouteChangeRemovedKeys] =
+    useState<string[]>([]);
+
   const [routeChangeRemarks, setRouteChangeRemarks] = useState("");
 
-  // When a contributor manually reorders or moves a marker, preserve the
-  // visible sequence instead of letting coordinate-based placement reset it.
-  const [routeChangeOrder, setRouteChangeOrder] = useState<string[] | null>(null);
+  // When a contributor or administrator manually reorders or moves a marker,
+  // preserve the visible sequence instead of letting coordinate-based
+  // placement reset it.
+  const [routeChangeOrder, setRouteChangeOrder] =
+    useState<string[] | null>(null);
 
-  const [currentPosition, setCurrentPosition] = useState<Coordinates | null>(null);
+  const [currentPosition, setCurrentPosition] =
+    useState<Coordinates | null>(null);
+
   const [focus, setFocus] = useState<Coordinates | null>(null);
   const [locationMessage, setLocationMessage] = useState("");
+
   const autoPinned = useRef(false);
+
   const [existingQuery, setExistingQuery] = useState("");
   const [inspectKey, setInspectKey] = useState<string | null>(null);
-  const [selectedPointKey, setSelectedPointKey] = useState<string | null>(null);
-  const [selectedPreviewRouteId, setSelectedPreviewRouteId] = useState<number | null>(null);
+  const [selectedPointKey, setSelectedPointKey] =
+    useState<string | null>(null);
 
-  // Photos
+  const [selectedPreviewRouteId, setSelectedPreviewRouteId] =
+    useState<number | null>(null);
+
+  // Terminal photos.
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
 
   // ==========================================================
@@ -340,40 +229,49 @@ export default function Contribution({
   const [notificationProposalError, setNotificationProposalError] =
     useState("");
 
-  // Prevents the same navigation entry from being processed more than once.
+  // Prevents the same navigation entries from being processed more than once.
   const handledNotificationProposal = useRef<string | null>(null);
+  const handledContributionModalNavigation =
+    useRef<string | null>(null);
 
   // ==========================================================
   // DERIVED SELECTIONS AND LOOKUPS
   // ==========================================================
 
-  const selectedType = types.find((type) => String(type.id) === vehicleTypeId);
+  const selectedType = types.find(
+    (type) => String(type.id) === vehicleTypeId
+  );
 
   const typeVariants = variants.filter(
     (variant) => String(variant.transport_type_id) === vehicleTypeId
   );
 
-  const selectedVariant = variants.find((variant) => String(variant.id) === variantId);
+  const selectedVariant = variants.find(
+    (variant) => String(variant.id) === variantId
+  );
+
   const routeColor = safeColor(selectedType?.color);
 
   const existingByKey = useMemo(
-    () => new Map(
-      existingPoints.map((point) => [
-        pointKey(point.kind, point.id),
-        point,
-      ] as const)
-    ),
+    () =>
+      new Map(
+        existingPoints.map((point) => [
+          pointKey(point.kind, point.id),
+          point,
+        ] as const)
+      ),
     [existingPoints]
   );
 
   const usedKeys = useMemo(
-    () => new Set(
-      routePoints.flatMap((point) =>
-        point.existingId === null
-          ? []
-          : [pointKey(point.kind, point.existingId)]
-      )
-    ),
+    () =>
+      new Set(
+        routePoints.flatMap((point) =>
+          point.existingId === null
+            ? []
+            : [pointKey(point.kind, point.existingId)]
+        )
+      ),
     [routePoints]
   );
 
@@ -386,21 +284,28 @@ export default function Contribution({
   );
 
   const selectedExistingRoute = useMemo(
-    () => existingRoutes.find(
-      (route) => String(route.id) === selectedExistingRouteId
-    ) ?? null,
+    () =>
+      existingRoutes.find(
+        (route) => String(route.id) === selectedExistingRouteId
+      ) ?? null,
     [existingRoutes, selectedExistingRouteId]
   );
 
   const selectedExistingRouteVariant = selectedExistingRoute
-    ? variants.find((variant) => variant.id === selectedExistingRoute.variantId)
+    ? variants.find(
+        (variant) => variant.id === selectedExistingRoute.variantId
+      )
     : undefined;
 
   const selectedExistingRouteType = selectedExistingRoute
-    ? types.find((type) => type.id === selectedExistingRoute.transportTypeId)
+    ? types.find(
+        (type) => type.id === selectedExistingRoute.transportTypeId
+      )
     : undefined;
 
-  const selectedExistingRouteColor = safeColor(selectedExistingRouteType?.color);
+  const selectedExistingRouteColor = safeColor(
+    selectedExistingRouteType?.color
+  );
 
   const isRail = (
     isRouteChange
@@ -437,39 +342,56 @@ export default function Contribution({
     }
   }, [currentUserId]);
 
-  const loadCatalogForVehicle = useCallback(async (transportTypeId: number) => {
-    const requestId = ++catalogRequestId.current;
+  const loadCatalogForVehicle = useCallback(
+    async (transportTypeId: number) => {
+      const requestId = ++catalogRequestId.current;
 
-    setCatalogLoading(true);
-    setExistingError("");
-    setExistingPoints([]);
-    setExistingRoutes([]);
+      setCatalogLoading(true);
+      setExistingError("");
+      setExistingPoints([]);
+      setExistingRoutes([]);
 
-    try {
-      const catalog = await getTransitCatalog(currentUserId, transportTypeId);
+      try {
+        const catalog = await getTransitCatalog(
+          currentUserId,
+          transportTypeId
+        );
 
-      if (requestId !== catalogRequestId.current) return;
+        if (requestId !== catalogRequestId.current) return;
 
-      setExistingPoints(catalog.points);
-      setExistingRoutes(catalog.routes);
-    } catch (error: unknown) {
-      if (requestId !== catalogRequestId.current) return;
+        setExistingPoints(catalog.points);
+        setExistingRoutes(catalog.routes);
+      } catch (error: unknown) {
+        if (requestId !== catalogRequestId.current) return;
 
-      setExistingError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load the selected vehicle's approved locations."
-      );
-    } finally {
-      if (requestId === catalogRequestId.current) {
-        setCatalogLoading(false);
+        setExistingError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load the selected vehicle's approved locations."
+        );
+      } finally {
+        if (requestId === catalogRequestId.current) {
+          setCatalogLoading(false);
+        }
       }
-    }
-  }, [currentUserId]);
+    },
+    [currentUserId]
+  );
 
+  // Do not load contribution history when this component is mounted
+  // exclusively to display the contribution modal in Route Management.
   useEffect(() => {
-    void loadMine();
-  }, [loadMine]);
+    if (!modalOnly) {
+      void loadMine();
+    }
+  }, [loadMine, modalOnly]);
+
+  useEffect(
+    () => () => {
+      catalogRequestId.current += 1;
+    },
+    []
+  );
 
   // ==========================================================
   // OPEN EXACT ROUTE-CHANGE PROPOSAL FROM NOTIFICATION
@@ -477,6 +399,7 @@ export default function Contribution({
 
   useEffect(() => {
     if (
+      modalOnly ||
       notificationProposalId === null ||
       !notificationProposalAttemptKey ||
       mineLoading ||
@@ -492,6 +415,7 @@ export default function Contribution({
       // Do not claim that the proposal is unavailable when the history
       // request itself failed.
       setHighlightedProposalId(null);
+
       setNotificationProposalError(
         "Your contribution history could not be loaded. Reload the page to try again."
       );
@@ -510,6 +434,7 @@ export default function Contribution({
         setNotificationProposalError("");
       } else {
         setHighlightedProposalId(null);
+
         setNotificationProposalError(
           "This route-change proposal is not available in your contribution history. It may have been removed or is no longer accessible."
         );
@@ -523,6 +448,7 @@ export default function Contribution({
       state: null,
     });
   }, [
+    modalOnly,
     notificationProposalId,
     notificationProposalAttemptKey,
     mine,
@@ -532,6 +458,8 @@ export default function Contribution({
     location.pathname,
   ]);
 
+  // Load vehicle types and variants for both the normal contribution page
+  // and the modal-only Route Management integration.
   useEffect(() => {
     let active = true;
 
@@ -558,10 +486,7 @@ export default function Contribution({
     };
   }, [currentUserId]);
 
-  useEffect(() => () => {
-    catalogRequestId.current += 1;
-  }, []);
-
+  // Automatically dismiss the submission notice after six seconds.
   useEffect(() => {
     if (!notice) return;
 
@@ -569,6 +494,19 @@ export default function Contribution({
 
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // In modal-only mode, notify Route Management when the modal and its
+  // success notice have both been dismissed.
+  useEffect(() => {
+    if (modalOnly && !showModal && !notice) {
+      onModalOnlyClose?.();
+    }
+  }, [
+    modalOnly,
+    showModal,
+    notice,
+    onModalOnlyClose,
+  ]);
 
   // ==========================================================
   // EXISTING LOCATIONS AVAILABLE WHEN CREATING A NEW ROUTE
@@ -615,7 +553,9 @@ export default function Contribution({
 
   const lastExisting =
     lastPoint?.existingId !== null && lastPoint?.existingId !== undefined
-      ? existingByKey.get(pointKey(lastPoint.kind, lastPoint.existingId))
+      ? existingByKey.get(
+          pointKey(lastPoint.kind, lastPoint.existingId)
+        )
       : undefined;
 
   const connectedKeys = useMemo(() => {
@@ -632,8 +572,10 @@ export default function Contribution({
     );
   }, [lastExisting, candidates]);
 
-  const connectedList = candidates.filter((point) =>
-    connectedKeys.has(pointKey(point.kind, point.id)) && matches(point)
+  const connectedList = candidates.filter(
+    (point) =>
+      connectedKeys.has(pointKey(point.kind, point.id)) &&
+      matches(point)
   );
 
   const otherTerminals = candidates.filter(
@@ -655,12 +597,13 @@ export default function Contribution({
   // ==========================================================
 
   const routeChangeBasePoints = useMemo(
-    () => selectedExistingRoute
-      ? selectedExistingRoute.keys.flatMap((key) => {
-          const point = existingByKey.get(key);
-          return point ? [point] : [];
-        })
-      : [],
+    () =>
+      selectedExistingRoute
+        ? selectedExistingRoute.keys.flatMap((key) => {
+            const point = existingByKey.get(key);
+            return point ? [point] : [];
+          })
+        : [],
     [selectedExistingRoute, existingByKey]
   );
 
@@ -689,15 +632,17 @@ export default function Contribution({
       return "";
     }
 
-    return suggestExtendedRouteName([
-      selectedRouteFirstPoint,
-      selectedRouteLastPoint,
-    ].map((point) => ({
-      key: pointKey(point.kind, point.id),
-      latitude: point.latitude,
-      longitude: point.longitude,
-      name: point.name,
-    }))) ?? "";
+    return (
+      suggestExtendedRouteName([
+        selectedRouteFirstPoint,
+        selectedRouteLastPoint,
+      ].map((point) => ({
+        key: pointKey(point.kind, point.id),
+        latitude: point.latitude,
+        longitude: point.longitude,
+        name: point.name,
+      }))) ?? ""
+    );
   }, [selectedRouteFirstPoint, selectedRouteLastPoint]);
 
   const routeChangeCandidates = useMemo(() => {
@@ -731,15 +676,16 @@ export default function Contribution({
     usedKeys,
   ]);
 
-  const matchingRouteChangeCandidates = routeChangeCandidates.filter(matches);
+  const matchingRouteChangeCandidates =
+    routeChangeCandidates.filter(matches);
 
   // ==========================================================
   // AUTOMATIC ROUTE-CHANGE PLACEMENT
   // ==========================================================
 
-  // Keep the coordinate-based placement as the legacy/base sequence. The
-  // submitted RPC still receives this order so its existing route-snapshot
-  // and insertion checks continue to work unchanged.
+  // Keep the coordinate-based placement as the legacy/base sequence.
+  // Contributor submissions use this order for their original proposal
+  // snapshot, while proposed_stop_order captures the final visible order.
   const automaticRouteChangePlacement = useMemo(() => {
     if (
       !isRouteChange ||
@@ -749,39 +695,45 @@ export default function Contribution({
       return null;
     }
 
-    const basePoints: AutomaticBasePoint[] = routeChangeBasePoints.map((point) => {
-      const key = pointKey(point.kind, point.id);
-      const edit = routeChangeEdits[key];
+    const basePoints: AutomaticBasePoint[] =
+      routeChangeBasePoints.map((point) => {
+        const key = pointKey(point.kind, point.id);
+        const edit = routeChangeEdits[key];
 
-      return {
-        key,
-        name: edit?.name ?? point.name,
-        latitude: edit?.latitude ?? point.latitude,
-        longitude: edit?.longitude ?? point.longitude,
-        source: "base",
+        return {
+          key,
+          name: edit?.name ?? point.name,
+          latitude: edit?.latitude ?? point.latitude,
+          longitude: edit?.longitude ?? point.longitude,
+          source: "base",
+          kind: point.kind,
+          existingId: point.id,
+          point,
+        };
+      });
+
+    const additionPoints: AutomaticAdditionPoint[] =
+      routePoints.map((point) => ({
+        key: point.key,
+        name: point.name,
+        latitude: point.latitude,
+        longitude: point.longitude,
+        source: "addition",
         kind: point.kind,
-        existingId: point.id,
+        existingId: point.existingId,
         point,
-      };
-    });
+      }));
 
-    const additionPoints: AutomaticAdditionPoint[] = routePoints.map((point) => ({
-      key: point.key,
-      name: point.name,
-      latitude: point.latitude,
-      longitude: point.longitude,
-      source: "addition",
-      kind: point.kind,
-      existingId: point.existingId,
-      point,
-    }));
-
-    // The automatic placement helper requires at least one addition. A
-    // removal-only proposal instead starts from the original sequence and
-    // lets routeChangePlacement filter the points marked for removal below.
+    // Metadata-only and removal-only changes both start from the
+    // original canonical sequence.
     if (additionPoints.length === 0) {
       if (routeChangeRemovedKeys.length === 0) {
-        return null;
+        return {
+          status: "ready" as const,
+          proposalType: "extend_route" as const,
+          points: basePoints,
+          placements: [],
+        };
       }
 
       return {
@@ -802,8 +754,8 @@ export default function Contribution({
     routeChangeRemovedKeys,
   ]);
 
-  // Apply the contributor's manual order over the automatic placement. Newly
-  // added points retain their calculated relative insertion when possible.
+  // Apply the manual order over the automatic placement. Newly added
+  // points retain their calculated relative insertion when possible.
   const routeChangePlacement = useMemo(() => {
     const placement = automaticRouteChangePlacement;
 
@@ -812,6 +764,7 @@ export default function Contribution({
     }
 
     const removedKeys = new Set(routeChangeRemovedKeys);
+
     const activePoints = placement.points.filter(
       (point) => !removedKeys.has(point.key)
     );
@@ -888,19 +841,20 @@ export default function Contribution({
       key: point.key,
       latitude: point.latitude,
       longitude: point.longitude,
-      name: point.existingId === null
-        ? point.name
-        : existingByKey.get(
-            pointKey(point.kind, point.existingId)
-          )?.name ?? point.name,
+      name:
+        point.existingId === null
+          ? point.name
+          : existingByKey.get(
+              pointKey(point.kind, point.existingId)
+            )?.name ?? point.name,
     }));
 
     return suggestExtendedRouteName(effectivePoints);
   }, [formAction, routePoints, existingByKey]);
 
   // The route-name suggestion follows the effective proposed sequence,
-  // including manual ordering, endpoint conversions/removals, newly added
-  // points, and draft name edits to existing locations.
+  // including manual ordering, conversions, removals, new points,
+  // and draft edits to existing locations.
   const routeNameSuggestion = useMemo(() => {
     if (
       routeChangePlacement?.status !== "ready" ||
@@ -913,9 +867,10 @@ export default function Contribution({
       key: item.key,
       latitude: item.latitude,
       longitude: item.longitude,
-      name: item.source === "base"
-        ? routeChangeEdits[item.key]?.name ?? item.name
-        : item.name,
+      name:
+        item.source === "base"
+          ? routeChangeEdits[item.key]?.name ?? item.name
+          : item.name,
     }));
 
     return suggestExtendedRouteName(effectivePoints);
@@ -930,10 +885,6 @@ export default function Contribution({
     }
 
     if (isRouteChange) {
-      // Before a proposed sequence is available, use the selected route's
-      // actual endpoint names. Once ready, use its final proposed endpoints.
-      // If the ready sequence has fewer than two named locations, leave the
-      // required name blank rather than showing a stale/original route name.
       const nextSuggestedName =
         routeChangePlacement?.status === "ready"
           ? routeNameSuggestion ?? ""
@@ -956,34 +907,39 @@ export default function Contribution({
   // EXISTING ROUTE INSPECTION
   // ==========================================================
 
-  // Existing route inspection (used while creating a new route)
   const inspectPoint = inspectKey
     ? existingByKey.get(inspectKey)
     : undefined;
 
   const inspectRoutes = useMemo(
-    () => inspectKey
-      ? existingRoutes.filter((route) =>
-          String(route.transportTypeId) === vehicleTypeId &&
-          route.keys.includes(inspectKey)
-        )
-      : [],
+    () =>
+      inspectKey
+        ? existingRoutes.filter(
+            (route) =>
+              String(route.transportTypeId) === vehicleTypeId &&
+              route.keys.includes(inspectKey)
+          )
+        : [],
     [existingRoutes, inspectKey, vehicleTypeId]
   );
 
   const previewLines = useMemo<ContributionMapLine[]>(
-    () => inspectRoutes.map((route) => ({
-      id: route.id,
-      color: safeColor(
-        types.find((type) => type.id === route.transportTypeId)?.color
-      ),
-      positions: route.keys.flatMap((key): Coordinates[] => {
-        const point = existingByKey.get(key);
-        return point
-          ? [[point.latitude, point.longitude]]
-          : [];
-      }),
-    })),
+    () =>
+      inspectRoutes.map((route) => ({
+        id: route.id,
+        color: safeColor(
+          types.find(
+            (type) => type.id === route.transportTypeId
+          )?.color
+        ),
+        positions: route.keys.flatMap((key): Coordinates[] => {
+          const point = existingByKey.get(key);
+
+          return point
+            ? [[point.latitude, point.longitude]]
+            : [];
+        }),
+      })),
     [inspectRoutes, existingByKey, types]
   );
 
@@ -991,8 +947,6 @@ export default function Contribution({
   // COMPLETE SEQUENCE SHOWN BELOW THE MAP
   // ==========================================================
 
-  // Every point in a route-change proposal is editable, including original
-  // shared points and reused points.
   const routeSequenceEntries = useMemo<RouteSequenceEntry[]>(() => {
     if (isRouteChange) {
       const baseByKey = new Map(
@@ -1004,14 +958,16 @@ export default function Contribution({
 
       const replacementKeys = new Set(
         routePoints.flatMap((point) =>
-          point.replacesPointKey ? [point.replacesPointKey] : []
+          point.replacesPointKey
+            ? [point.replacesPointKey]
+            : []
         )
       );
 
       const pendingRemovalEntries: RouteSequenceEntry[] =
         routeChangeRemovedKeys.flatMap((key) => {
-          // Type conversions already have a replacement row in the active
-          // sequence. Show a separate restore row only for genuine removals.
+          // Type conversions already have a replacement in the active
+          // sequence. Show a restore row only for genuine removals.
           if (replacementKeys.has(key)) return [];
 
           const point = baseByKey.get(key);
@@ -1042,15 +998,19 @@ export default function Contribution({
         let stopNumber = 0;
 
         const baseIndexes = routeChangePlacement.points.flatMap(
-          (item, index) => item.source === "base" ? [index] : []
+          (item, index) =>
+            item.source === "base"
+              ? [index]
+              : []
         );
 
         const firstBaseIndex = baseIndexes[0] ?? 0;
-        const lastBaseIndex = baseIndexes[baseIndexes.length - 1] ?? 0;
+        const lastBaseIndex =
+          baseIndexes[baseIndexes.length - 1] ?? 0;
 
         const getSequencePositionLabel = (
           item: AutomaticBasePoint | AutomaticAdditionPoint,
-          index: number,
+          index: number
         ): string | undefined => {
           if (item.source !== "addition") return undefined;
           if (item.point.replacesPointKey) return "Type conversion";
@@ -1071,7 +1031,10 @@ export default function Contribution({
                 key: item.key,
                 kind: point.kind,
                 name: edit?.name ?? point.name,
-                stopNumber: point.kind === "stop" ? stopNumber : null,
+                stopNumber:
+                  point.kind === "stop"
+                    ? stopNumber
+                    : null,
                 typeLabel: existingPointTypeLabel(point),
                 existing: true,
                 editable: true,
@@ -1105,7 +1068,10 @@ export default function Contribution({
               key: point.key,
               kind: point.kind,
               name: point.name,
-              stopNumber: point.kind === "stop" ? stopNumber : null,
+              stopNumber:
+                point.kind === "stop"
+                  ? stopNumber
+                  : null,
               typeLabel: routePointTypeLabel(point),
               existing: isExisting,
               editable: true,
@@ -1127,7 +1093,10 @@ export default function Contribution({
               photos: toPhotoPreviews(point.photos),
               photoLimit: MAX_PHOTOS,
               positionPending: true,
-              sequencePositionLabel: getSequencePositionLabel(item, index),
+              sequencePositionLabel: getSequencePositionLabel(
+                item,
+                index
+              ),
               vehicleTypeLabel:
                 point.kind === "terminal"
                   ? selectedExistingRouteType?.name
@@ -1136,7 +1105,10 @@ export default function Contribution({
           }
         );
 
-        return [...activeEntries, ...pendingRemovalEntries];
+        return [
+          ...activeEntries,
+          ...pendingRemovalEntries,
+        ];
       }
 
       const removedKeys = new Set(routeChangeRemovedKeys);
@@ -1145,7 +1117,10 @@ export default function Contribution({
         ? [
             ...routeChangeOrder.flatMap((key) => {
               const point = baseByKey.get(key);
-              return point && !removedKeys.has(key) ? [point] : [];
+
+              return point && !removedKeys.has(key)
+                ? [point]
+                : [];
             }),
             ...routeChangeBasePoints.filter((point) => {
               const key = pointKey(point.kind, point.id);
@@ -1156,14 +1131,17 @@ export default function Contribution({
               );
             }),
           ]
-        : routeChangeBasePoints.filter((point) =>
-            !removedKeys.has(pointKey(point.kind, point.id))
+        : routeChangeBasePoints.filter(
+            (point) =>
+              !removedKeys.has(
+                pointKey(point.kind, point.id)
+              )
           );
 
       let stopNumber = 0;
 
-      const entries: RouteSequenceEntry[] = fallbackBasePoints.map(
-        (point, index) => {
+      const entries: RouteSequenceEntry[] =
+        fallbackBasePoints.map((point, index) => {
           const key = pointKey(point.kind, point.id);
           const edit = routeChangeEdits[key];
 
@@ -1173,7 +1151,10 @@ export default function Contribution({
             key,
             kind: point.kind,
             name: edit?.name ?? point.name,
-            stopNumber: point.kind === "stop" ? stopNumber : null,
+            stopNumber:
+              point.kind === "stop"
+                ? stopNumber
+                : null,
             typeLabel: existingPointTypeLabel(point),
             existing: true,
             editable: true,
@@ -1199,8 +1180,7 @@ export default function Contribution({
             photoLimit: MAX_PHOTOS,
             positionPending: false,
           };
-        }
-      );
+        });
 
       for (const point of routePoints) {
         const isExisting = point.existingId !== null;
@@ -1224,7 +1204,8 @@ export default function Contribution({
             point.stopType === "road_stop" &&
             (
               draftIndex === 0 ||
-              draftIndex === fallbackBasePoints.length + routePoints.length - 1
+              draftIndex ===
+                fallbackBasePoints.length + routePoints.length - 1
             ) &&
             selectedExistingRouteVariant?.fare_model === "distance",
           canRemove: true,
@@ -1235,7 +1216,10 @@ export default function Contribution({
         });
       }
 
-      return [...entries, ...pendingRemovalEntries];
+      return [
+        ...entries,
+        ...pendingRemovalEntries,
+      ];
     }
 
     return routePoints.map((point, index): RouteSequenceEntry => ({
@@ -1264,10 +1248,13 @@ export default function Contribution({
         ) &&
         selectedVariant?.fare_model === "distance",
       canRemove: true,
-      canUpload: point.existingId === null && point.kind === "stop",
-      photos: point.existingId === null
-        ? toPhotoPreviews(point.photos)
-        : [],
+      canUpload:
+        point.existingId === null &&
+        point.kind === "stop",
+      photos:
+        point.existingId === null
+          ? toPhotoPreviews(point.photos)
+          : [],
       // Preserve the existing single-photo behavior for ordinary route drafts;
       // the three-photo feature is specific to route-change proposals.
       photoLimit: 1,
@@ -1289,51 +1276,60 @@ export default function Contribution({
   // Pending-removal rows are visible in the editor, but are not part of the
   // active proposed route and therefore must not be sent to the map or line.
   const activeRouteSequenceEntries = useMemo(
-    () => routeSequenceEntries.filter((entry) => !entry.pendingRemoval),
+    () =>
+      routeSequenceEntries.filter(
+        (entry) => !entry.pendingRemoval
+      ),
     [routeSequenceEntries]
   );
 
   const routeMarkers = useMemo<ContributionMapMarker[]>(
-    () => activeRouteSequenceEntries.map((entry) => {
-      const draftPoint = isRouteChange
-        ? routePoints.find((point) => point.key === entry.key)
-        : entry.draftIndex !== null
-          ? routePoints[entry.draftIndex]
-          : undefined;
+    () =>
+      activeRouteSequenceEntries.map((entry) => {
+        const draftPoint = isRouteChange
+          ? routePoints.find(
+              (point) => point.key === entry.key
+            )
+          : entry.draftIndex !== null
+            ? routePoints[entry.draftIndex]
+            : undefined;
 
-      const existingPoint = existingByKey.get(entry.key);
-      const edit = routeChangeEdits[entry.key];
+        const existingPoint = existingByKey.get(entry.key);
+        const edit = routeChangeEdits[entry.key];
 
-      const latitude =
-        draftPoint?.latitude ??
-        edit?.latitude ??
-        existingPoint?.latitude ??
-        0;
+        const latitude =
+          draftPoint?.latitude ??
+          edit?.latitude ??
+          existingPoint?.latitude ??
+          0;
 
-      const longitude =
-        draftPoint?.longitude ??
-        edit?.longitude ??
-        existingPoint?.longitude ??
-        0;
+        const longitude =
+          draftPoint?.longitude ??
+          edit?.longitude ??
+          existingPoint?.longitude ??
+          0;
 
-      return {
-        key: entry.key,
-        kind: entry.kind,
-        name: entry.name,
-        latitude,
-        longitude,
-        stopNumber: entry.stopNumber,
-        // In route-change mode this index represents the complete proposed
-        // sequence (not only the additions array), so original markers can move.
-        draftIndex: entry.draftIndex,
-        draggable: isRouteChange
-          ? true
-          : entry.draftIndex !== null && !entry.existing,
-        isNewPoint:
-          draftPoint !== undefined &&
-          draftPoint.existingId === null,
-      };
-    }),
+        return {
+          key: entry.key,
+          kind: entry.kind,
+          name: entry.name,
+          latitude,
+          longitude,
+          stopNumber: entry.stopNumber,
+
+          // In route-change mode this index represents the complete proposed
+          // sequence (not only the additions array), so original markers can move.
+          draftIndex: entry.draftIndex,
+
+          draggable: isRouteChange
+            ? true
+            : entry.draftIndex !== null && !entry.existing,
+
+          isNewPoint:
+            draftPoint !== undefined &&
+            draftPoint.existingId === null,
+        };
+      }),
     [
       isRouteChange,
       activeRouteSequenceEntries,
@@ -1345,28 +1341,30 @@ export default function Contribution({
 
   const routeLinePositions = useMemo<Coordinates[]>(() => {
     if (isRouteChange) {
-      return activeRouteSequenceEntries.flatMap((entry): Coordinates[] => {
-        const draftPoint = routePoints.find(
-          (point) => point.key === entry.key
-        );
+      return activeRouteSequenceEntries.flatMap(
+        (entry): Coordinates[] => {
+          const draftPoint = routePoints.find(
+            (point) => point.key === entry.key
+          );
 
-        const existingPoint = existingByKey.get(entry.key);
-        const edit = routeChangeEdits[entry.key];
+          const existingPoint = existingByKey.get(entry.key);
+          const edit = routeChangeEdits[entry.key];
 
-        const latitude =
-          draftPoint?.latitude ??
-          edit?.latitude ??
-          existingPoint?.latitude;
+          const latitude =
+            draftPoint?.latitude ??
+            edit?.latitude ??
+            existingPoint?.latitude;
 
-        const longitude =
-          draftPoint?.longitude ??
-          edit?.longitude ??
-          existingPoint?.longitude;
+          const longitude =
+            draftPoint?.longitude ??
+            edit?.longitude ??
+            existingPoint?.longitude;
 
-        return latitude === undefined || longitude === undefined
-          ? []
-          : [[latitude, longitude]];
-      });
+          return latitude === undefined || longitude === undefined
+            ? []
+            : [[latitude, longitude]];
+        }
+      );
     }
 
     if (formAction === "route") {
@@ -1383,32 +1381,41 @@ export default function Contribution({
     formAction,
   ]);
 
-  const mapCandidates = formAction === "route" ? candidates : [];
+  const mapCandidates =
+    formAction === "route"
+      ? candidates
+      : [];
 
-  const mapConnectedKeys = formAction === "route"
-    ? connectedKeys
-    : new Set<string>();
+  const mapConnectedKeys =
+    formAction === "route"
+      ? connectedKeys
+      : new Set<string>();
 
-  const mapPreviewLines = formAction === "route"
-    ? previewLines
-    : [];
+  const mapPreviewLines =
+    formAction === "route"
+      ? previewLines
+      : [];
 
   // ==========================================================
   // ROUTE-CHANGE ORDER HELPERS
   // ==========================================================
 
-  // Keep genuine removal requests in the saved order while the active route
-  // is rearranged. When no manual order exists yet, place removed keys beside
-  // their nearest surviving neighbors in the automatic canonical sequence.
-  const getFullRouteChangeOrder = (activeKeys: string[]): string[] => {
+  const getFullRouteChangeOrder = (
+    activeKeys: string[]
+  ): string[] => {
     const pendingKeys = routeSequenceEntries
       .filter((entry) => entry.pendingRemoval)
       .map((entry) => entry.key);
 
-    const allowedKeys = new Set([...activeKeys, ...pendingKeys]);
+    const allowedKeys = new Set([
+      ...activeKeys,
+      ...pendingKeys,
+    ]);
 
-    let fullOrder = routeChangeOrder?.length
-      ? routeChangeOrder.filter((key) => allowedKeys.has(key))
+    const fullOrder = routeChangeOrder?.length
+      ? routeChangeOrder.filter(
+          (key) => allowedKeys.has(key)
+        )
       : [...activeKeys];
 
     // A previously saved manual order may not include a location that was
@@ -1425,11 +1432,13 @@ export default function Contribution({
 
       if (nextKey) {
         const insertAt = fullOrder.indexOf(nextKey);
+
         fullOrder.splice(
           insertAt < 0 ? fullOrder.length : insertAt,
           0,
           key
         );
+
         continue;
       }
 
@@ -1465,11 +1474,14 @@ export default function Contribution({
           (point) => point.key === key
         );
 
-        const nextKey = canonicalIndex >= 0
-          ? canonicalPoints
-              .slice(canonicalIndex + 1)
-              .find((point) => fullOrder.includes(point.key))?.key
-          : undefined;
+        const nextKey =
+          canonicalIndex >= 0
+            ? canonicalPoints
+                .slice(canonicalIndex + 1)
+                .find((point) =>
+                  fullOrder.includes(point.key)
+                )?.key
+            : undefined;
 
         if (nextKey) {
           const insertAt = fullOrder.indexOf(nextKey);
@@ -1483,12 +1495,15 @@ export default function Contribution({
           continue;
         }
 
-        const previousKey = canonicalIndex >= 0
-          ? canonicalPoints
-              .slice(0, canonicalIndex)
-              .reverse()
-              .find((point) => fullOrder.includes(point.key))?.key
-          : undefined;
+        const previousKey =
+          canonicalIndex >= 0
+            ? canonicalPoints
+                .slice(0, canonicalIndex)
+                .reverse()
+                .find((point) =>
+                  fullOrder.includes(point.key)
+                )?.key
+            : undefined;
 
         const previousIndex = previousKey
           ? fullOrder.indexOf(previousKey)
@@ -1505,7 +1520,9 @@ export default function Contribution({
     return fullOrder;
   };
 
-  const saveActiveRouteChangeOrder = (nextActiveKeys: string[]) => {
+  const saveActiveRouteChangeOrder = (
+    nextActiveKeys: string[]
+  ) => {
     const currentActiveKeys = activeRouteSequenceEntries.map(
       (entry) => entry.key
     );
@@ -1585,6 +1602,18 @@ export default function Contribution({
     );
   }, []);
 
+  // In modal-only mode, request the user's position after the existing
+  // contribution modal has mounted. This hook must remain outside locate().
+  useEffect(() => {
+    if (modalOnly) {
+      locate(true);
+    }
+  }, [modalOnly, locate]);
+
+  // ==========================================================
+  // DRAFT CLEANUP AND MODAL CONTROLS
+  // ==========================================================
+
   const revokePointPhotos = (points: RoutePoint[]) => {
     points.forEach((point) => {
       point.photos.forEach((photo) => {
@@ -1643,13 +1672,18 @@ export default function Contribution({
     autoPinned.current = false;
   };
 
-  const resetForm = () => clearDraft("terminal");
+  const resetForm = () => {
+    clearDraft("terminal");
+  };
 
   const switchFormAction = (action: FormAction) => {
     if (submitting || action === formAction) return;
+
     clearDraft(action);
   };
 
+  // Intentionally not memoized: resetForm reads the current draft state.
+  // This avoids retaining the initial render's photo and route-point arrays.
   const openModal = () => {
     resetForm();
     setShowModal(true);
@@ -1662,6 +1696,47 @@ export default function Contribution({
     setShowModal(false);
     resetForm();
   };
+
+  // ==========================================================
+  // OPEN CONTRIBUTION MODAL FROM EXISTING NAVIGATION SHORTCUT
+  // ==========================================================
+
+  useEffect(() => {
+    if (
+      !openContributionModalRequested ||
+      !contributionModalNavigationAttemptKey ||
+      !isAdmin ||
+      handledContributionModalNavigation.current ===
+        contributionModalNavigationAttemptKey
+    ) {
+      return;
+    }
+
+    // Mark the navigation entry before opening the modal. This prevents
+    // React Strict Mode or a subsequent render from opening it twice.
+    handledContributionModalNavigation.current =
+      contributionModalNavigationAttemptKey;
+
+    openModal();
+
+    // Consume the one-time instruction. Refreshing the contribution page
+    // will therefore not automatically open the modal again.
+    navigate(location.pathname, {
+      replace: true,
+      state: null,
+    });
+  }, [
+    openContributionModalRequested,
+    contributionModalNavigationAttemptKey,
+    isAdmin,
+    openModal,
+    navigate,
+    location.pathname,
+  ]);
+
+  // ==========================================================
+  // VEHICLE TYPE AND EXISTING ROUTE SELECTION
+  // ==========================================================
 
   const handleVehicleTypeChange = (value: string) => {
     setVehicleTypeId(value);
@@ -1751,7 +1826,10 @@ export default function Contribution({
     const firstPoint = existingByKey.get(route.keys[0] ?? "");
 
     if (firstPoint) {
-      setFocus([firstPoint.latitude, firstPoint.longitude]);
+      setFocus([
+        firstPoint.latitude,
+        firstPoint.longitude,
+      ]);
     } else {
       setFocus(null);
       setFormError(
@@ -1823,7 +1901,11 @@ export default function Contribution({
       photos: [],
     };
 
-    setRoutePoints((previous) => [...previous, point]);
+    setRoutePoints((previous) => [
+      ...previous,
+      point,
+    ]);
+
     setSelectedPointKey(point.key);
     setFormError("");
   };
@@ -1832,8 +1914,6 @@ export default function Contribution({
   // ADD APPROVED POINTS TO A NEW ROUTE
   // ==========================================================
 
-  // All selection state is derived before calling setters, avoiding
-  // side effects inside a state updater.
   const addExistingKeys = (keys: string[]) => {
     const next = [...routePoints];
 
@@ -1847,7 +1927,11 @@ export default function Contribution({
 
     let lastAdded: ExistingPoint | null = null;
 
-    for (let keyIndex = 0; keyIndex < keys.length; keyIndex += 1) {
+    for (
+      let keyIndex = 0;
+      keyIndex < keys.length;
+      keyIndex += 1
+    ) {
       const key = keys[keyIndex];
 
       if (!key) continue;
@@ -1864,8 +1948,7 @@ export default function Contribution({
       }
 
       // Distance-based routes may begin and/or end with a terminal, but a
-      // terminal must never be inserted between road stops. Stops remain
-      // valid even when the route has no terminal at either endpoint.
+      // terminal must never be inserted between road stops.
       const terminalIsEndpoint =
         point.kind === "terminal" &&
         (next.length === 0 || keyIndex === keys.length - 1);
@@ -1890,7 +1973,11 @@ export default function Contribution({
     }
 
     if (lastAdded) {
-      setFocus([lastAdded.latitude, lastAdded.longitude]);
+      setFocus([
+        lastAdded.latitude,
+        lastAdded.longitude,
+      ]);
+
       setSelectedPointKey(
         pointKey(lastAdded.kind, lastAdded.id)
       );
@@ -1973,9 +2060,16 @@ export default function Contribution({
 
     const routePoint = toRoutePoint(point);
 
-    setRoutePoints((previous) => [...previous, routePoint]);
+    setRoutePoints((previous) => [
+      ...previous,
+      routePoint,
+    ]);
+
     setSelectedPointKey(routePoint.key);
-    setFocus([point.latitude, point.longitude]);
+    setFocus([
+      point.latitude,
+      point.longitude,
+    ]);
     setFormError("");
   };
 
@@ -2016,9 +2110,14 @@ export default function Contribution({
         return;
       }
 
-      const nextOrder = currentEntries.map((entry) => entry.key);
+      const nextOrder = currentEntries.map(
+        (entry) => entry.key
+      );
 
-      [nextOrder[index], nextOrder[target]] = [
+      [
+        nextOrder[index],
+        nextOrder[target],
+      ] = [
         nextOrder[target],
         nextOrder[index],
       ];
@@ -2037,7 +2136,10 @@ export default function Contribution({
 
       const next = [...previous];
 
-      [next[index], next[target]] = [
+      [
+        next[index],
+        next[target],
+      ] = [
         next[target],
         next[index],
       ];
@@ -2073,12 +2175,16 @@ export default function Contribution({
         return;
       }
 
-      const nextOrder = currentEntries.map((entry) => entry.key);
+      const nextOrder = currentEntries.map(
+        (entry) => entry.key
+      );
+
       const [movedKey] = nextOrder.splice(fromIndex, 1);
 
       if (!movedKey) return;
 
       nextOrder.splice(toIndex, 0, movedKey);
+
       saveActiveRouteChangeOrder(nextOrder);
       setSelectedPointKey(moving.key);
       return;
@@ -2126,7 +2232,9 @@ export default function Contribution({
     if (!entry) return;
 
     saveActiveRouteChangeOrder(
-      activeRouteSequenceEntries.map((item) => item.key)
+      activeRouteSequenceEntries.map(
+        (item) => item.key
+      )
     );
 
     const draftPoint = routePoints.find(
@@ -2172,7 +2280,8 @@ export default function Contribution({
       (entry) => entry.key === key
     );
 
-    const sequenceEntry = activeRouteSequenceEntries[sequenceIndex];
+    const sequenceEntry =
+      activeRouteSequenceEntries[sequenceIndex];
 
     if (!sequenceEntry) return;
 
@@ -2216,22 +2325,28 @@ export default function Contribution({
         return;
       }
 
-      // Converting a replacement back to its original point type simply
-      // restores the original shared point and preserves its pending edits.
+      // Converting a replacement back to its original type restores
+      // the original shared point and preserves its pending edits.
       if (draft?.replacesPointKey) {
-        const original = existingByKey.get(draft.replacesPointKey);
+        const original = existingByKey.get(
+          draft.replacesPointKey
+        );
 
         if (original?.kind === targetKind) {
           const originalKey = draft.replacesPointKey;
           const originalPoint = existingByKey.get(originalKey);
 
           setRouteChangeRemovedKeys((previous) =>
-            previous.filter((item) => item !== originalKey)
+            previous.filter(
+              (item) => item !== originalKey
+            )
           );
 
           saveActiveRouteChangeOrder(
             activeRouteSequenceEntries.map((entry) =>
-              entry.key === key ? originalKey : entry.key
+              entry.key === key
+                ? originalKey
+                : entry.key
             )
           );
 
@@ -2253,7 +2368,9 @@ export default function Contribution({
           }));
 
           setRoutePoints((previous) =>
-            previous.filter((point) => point.key !== key)
+            previous.filter(
+              (point) => point.key !== key
+            )
           );
 
           setSelectedPointKey(originalKey);
@@ -2274,8 +2391,8 @@ export default function Contribution({
         return;
       }
 
-      // A newly placed or reused point that is not part of the original route
-      // can be represented as a new pending point of the other kind.
+      // A newly placed or reused point that is not part of the original
+      // route can be represented as a new point of the other kind.
       if (draft) {
         if (draft.kind === targetKind) return;
 
@@ -2329,7 +2446,10 @@ export default function Contribution({
         replacesPointKey: key,
       };
 
-      setRoutePoints((previous) => [...previous, replacement]);
+      setRoutePoints((previous) => [
+        ...previous,
+        replacement,
+      ]);
 
       setRouteChangeRemovedKeys((previous) =>
         previous.includes(key)
@@ -2349,13 +2469,19 @@ export default function Contribution({
         };
       });
 
-      const nextOrder = activeRouteSequenceEntries.map((entry) =>
-        entry.key === key ? replacementKey : entry.key
+      const nextOrder = activeRouteSequenceEntries.map(
+        (entry) =>
+          entry.key === key
+            ? replacementKey
+            : entry.key
       );
 
       saveActiveRouteChangeOrder(nextOrder);
       setSelectedPointKey(replacementKey);
-      setFocus([replacement.latitude, replacement.longitude]);
+      setFocus([
+        replacement.latitude,
+        replacement.longitude,
+      ]);
       setFormError("");
       return;
     }
@@ -2407,8 +2533,8 @@ export default function Contribution({
       (point) => point.key === key
     );
 
-    // Original approved route locations are not deleted immediately. Mark
-    // them for moderator review and keep their order so they can be restored.
+    // Original approved route locations are not deleted immediately.
+    // They are removed from the final sequence.
     if (
       isRouteChange &&
       !target &&
@@ -2433,8 +2559,8 @@ export default function Contribution({
     const isRoutePointReplacement =
       isRouteChange && !!target?.replacesPointKey;
 
-    // A converted point's photo is transferred back to the original shared
-    // point when the contributor undoes the conversion.
+    // A converted point's photo is transferred back to the original
+    // shared point when the conversion is undone.
     if (target && !isRoutePointReplacement) {
       target.photos.forEach((photo) => {
         URL.revokeObjectURL(photo.previewUrl);
@@ -2450,12 +2576,16 @@ export default function Contribution({
       const originalPoint = existingByKey.get(originalKey);
 
       setRouteChangeRemovedKeys((previous) =>
-        previous.filter((item) => item !== originalKey)
+        previous.filter(
+          (item) => item !== originalKey
+        )
       );
 
       saveActiveRouteChangeOrder(
         activeRouteSequenceEntries.map((entry) =>
-          entry.key === key ? originalKey : entry.key
+          entry.key === key
+            ? originalKey
+            : entry.key
         )
       );
 
@@ -2476,8 +2606,6 @@ export default function Contribution({
         },
       }));
     } else if (isRouteChange) {
-      // Removing a proposed addition deletes its order slot. Keep any
-      // unpaired original-removal keys in their existing relative positions.
       const currentActiveKeys = activeRouteSequenceEntries.map(
         (entry) => entry.key
       );
@@ -2490,7 +2618,9 @@ export default function Contribution({
     }
 
     setRoutePoints((previous) =>
-      previous.filter((point) => point.key !== key)
+      previous.filter(
+        (point) => point.key !== key
+      )
     );
   };
 
@@ -2504,7 +2634,9 @@ export default function Contribution({
     }
 
     setRouteChangeRemovedKeys((previous) =>
-      previous.filter((item) => item !== key)
+      previous.filter(
+        (item) => item !== key
+      )
     );
 
     setSelectedPointKey(key);
@@ -2516,33 +2648,45 @@ export default function Contribution({
   // ==========================================================
 
   const addTerminalPhotos = (files: File[]) => {
-    const accepted: PhotoItem[] = [];
+    const validFiles: File[] = [];
+    let validationMessage = "";
 
     for (const file of files) {
       const problem = validateImage(file);
 
       if (problem) {
-        setFormError(problem);
+        validationMessage ||= problem;
         continue;
       }
 
-      accepted.push({
-        file,
-        previewUrl: URL.createObjectURL(file),
-      });
+      validFiles.push(file);
     }
 
-    const room = Math.max(0, MAX_PHOTOS - photos.length);
+    const room = Math.max(
+      0,
+      MAX_PHOTOS - photos.length
+    );
 
-    accepted
-      .slice(room)
-      .forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
+    const acceptedFiles = validFiles.slice(0, room);
 
-    if (room > 0) {
-      setPhotos((previous) => [
-        ...previous,
-        ...accepted.slice(0, room),
-      ]);
+    const accepted: PhotoItem[] = acceptedFiles.map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+
+    setPhotos((previous) => [
+      ...previous,
+      ...accepted,
+    ]);
+
+    if (validationMessage) {
+      setFormError(validationMessage);
+    } else if (validFiles.length > room) {
+      setFormError(
+        `A maximum of ${MAX_PHOTOS} photos can be attached to a terminal.`
+      );
+    } else {
+      setFormError("");
     }
   };
 
@@ -2554,11 +2698,16 @@ export default function Contribution({
     }
 
     setPhotos((previous) =>
-      previous.filter((_, photoIndex) => photoIndex !== index)
+      previous.filter(
+        (_, photoIndex) => photoIndex !== index
+      )
     );
   };
 
-  const addPointPhotos = (key: string, files: File[]) => {
+  const addPointPhotos = (
+    key: string,
+    files: File[]
+  ) => {
     const routePoint = routePoints.find(
       (point) => point.key === key
     );
@@ -2574,27 +2723,8 @@ export default function Contribution({
       return;
     }
 
-    const currentPhotos =
-      routePoint?.photos ??
-      routeChangeEdits[key]?.photos ??
-      [];
-
-    const photoLimit = isRouteChange ? MAX_PHOTOS : 1;
-    const remaining = Math.max(
-      0,
-      photoLimit - currentPhotos.length
-    );
-
-    if (remaining === 0) {
-      setFormError(
-        `Each ${isRouteChange ? "proposed route" : "route"} location can have up to ${photoLimit} photo${photoLimit === 1 ? "" : "s"}.`
-      );
-      return;
-    }
-
-    const accepted: PhotoItem[] = [];
+    const validFiles: File[] = [];
     let validationMessage = "";
-    let exceededLimit = false;
 
     for (const file of files) {
       const problem = validateImage(file);
@@ -2604,21 +2734,45 @@ export default function Contribution({
         continue;
       }
 
-      if (accepted.length >= remaining) {
-        exceededLimit = true;
-        continue;
-      }
-
-      accepted.push({
-        file,
-        previewUrl: URL.createObjectURL(file),
-      });
+      validFiles.push(file);
     }
+
+    const currentPhotos =
+      routePoint?.photos ??
+      routeChangeEdits[key]?.photos ??
+      [];
+
+    const photoLimit = isRouteChange
+      ? MAX_PHOTOS
+      : 1;
+
+    const remaining = Math.max(
+      0,
+      photoLimit - currentPhotos.length
+    );
+
+    if (remaining === 0) {
+      setFormError(
+        validationMessage ||
+          `Each ${isRouteChange ? "proposed route" : "route"} location can have up to ${photoLimit} photo${photoLimit === 1 ? "" : "s"}.`
+      );
+      return;
+    }
+
+    const acceptedFiles = validFiles.slice(0, remaining);
+
+    const accepted: PhotoItem[] = acceptedFiles.map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
 
     if (accepted.length > 0) {
       if (routePoint) {
         updateRoutePoint(key, {
-          photos: [...routePoint.photos, ...accepted],
+          photos: [
+            ...routePoint.photos,
+            ...accepted,
+          ],
         });
       } else if (existing) {
         setRouteChangeEdits((current) => ({
@@ -2636,12 +2790,14 @@ export default function Contribution({
       }
     }
 
-    if (exceededLimit) {
+    if (validationMessage) {
+      setFormError(validationMessage);
+    } else if (validFiles.length > remaining) {
       setFormError(
         `A maximum of ${photoLimit} photo${photoLimit === 1 ? "" : "s"} can be attached to each ${isRouteChange ? "proposed route" : "route"} location.`
       );
     } else {
-      setFormError(validationMessage);
+      setFormError("");
     }
   };
 
@@ -2763,20 +2919,26 @@ export default function Contribution({
     }
 
     if (isRail) {
-      if (routePoints.some((point) =>
-        point.kind !== "stop" ||
-        point.stopType !== "train_station"
-      )) {
+      if (
+        routePoints.some(
+          (point) =>
+            point.kind !== "stop" ||
+            point.stopType !== "train_station"
+        )
+      ) {
         return "Rail routes can only use train stations.";
       }
 
       return null;
     }
 
-    if (routePoints.some((point) =>
-      point.kind === "stop" &&
-      point.stopType !== "road_stop"
-    )) {
+    if (
+      routePoints.some(
+        (point) =>
+          point.kind === "stop" &&
+          point.stopType !== "road_stop"
+      )
+    ) {
       return "Distance-based routes can only use road locations.";
     }
 
@@ -2811,11 +2973,27 @@ export default function Contribution({
       return "The selected route's variant is unavailable.";
     }
 
+    const hasStructuralRouteChange =
+      routePoints.length > 0 ||
+      routeChangeRemovedKeys.length > 0;
+
+    const hasExplicitRouteNameChange =
+      routeNameEdited &&
+      name.trim().length > 0 &&
+      name.trim() !== selectedExistingRoute.name;
+
+    const hasRouteChangePhotos =
+      routePoints.some((point) => point.photos.length > 0) ||
+      Object.values(routeChangeEdits).some(
+        (edit) => edit.photos.length > 0
+      );
+
     if (
-      routePoints.length < 1 &&
-      routeChangeRemovedKeys.length < 1
+      !hasStructuralRouteChange &&
+      !hasExplicitRouteNameChange &&
+      !hasRouteChangePhotos
     ) {
-      return "Add a new location, convert an existing route endpoint, or request removal of an existing route location.";
+      return "Make a route change before submitting. You can add a location, convert or remove an existing location, rename the route, or add a photo.";
     }
 
     if (
@@ -2869,9 +3047,10 @@ export default function Contribution({
     }
 
     const unnamedPoint = routeChangePlacement.points.some((item) => {
-      const pointName = item.source === "base"
-        ? routeChangeEdits[item.key]?.name ?? item.point.name
-        : item.point.name;
+      const pointName =
+        item.source === "base"
+          ? routeChangeEdits[item.key]?.name ?? item.point.name
+          : item.point.name;
 
       return !pointName.trim();
     });
@@ -2964,9 +3143,10 @@ export default function Contribution({
     return null;
   };
 
-  const validate = () => isRouteChange
-    ? validateRouteChangeProposal()
-    : validateNormalContribution();
+  const validate = () =>
+    isRouteChange
+      ? validateRouteChangeProposal()
+      : validateNormalContribution();
 
   // ==========================================================
   // SUBMISSION PAYLOADS
@@ -3052,18 +3232,18 @@ export default function Contribution({
     }
 
     // Keep the legacy proposal payload in its automatic/original-compatible
-    // order. proposedStopOrder separately captures the contributor's final
-    // manually arranged route sequence.
-    const points: RouteChangePointInput[] = canonical.points.map((item) => {
-      if (item.source === "base") {
-        return {
-          kind: item.point.kind,
-          existingId: item.point.id,
-        };
-      }
+    // order. proposedStopOrder separately captures the final manual order.
+    const points: RouteChangePointInput[] =
+      canonical.points.map((item) => {
+        if (item.source === "base") {
+          return {
+            kind: item.point.kind,
+            existingId: item.point.id,
+          };
+        }
 
-      return buildRouteChangePoint(item.point);
-    });
+        return buildRouteChangePoint(item.point);
+      });
 
     const proposedOrderByKey = new Map(
       proposed.points.map((item, index) => [
@@ -3106,10 +3286,14 @@ export default function Contribution({
           edit?.name ?? original.name
         ).trim();
 
-        const latitude = edit?.latitude ?? original.latitude;
-        const longitude = edit?.longitude ?? original.longitude;
+        const latitude =
+          edit?.latitude ?? original.latitude;
 
-        const nameChanged = proposedName !== original.name;
+        const longitude =
+          edit?.longitude ?? original.longitude;
+
+        const nameChanged =
+          proposedName !== original.name;
 
         const coordinatesChanged =
           latitude !== original.latitude ||
@@ -3170,14 +3354,30 @@ export default function Contribution({
       };
     });
 
+    const hasStructuralRouteChange =
+      routePoints.length > 0 ||
+      routeChangeRemovedKeys.length > 0;
+
+    const hasRouteChangePhotos =
+      routePoints.some((point) => point.photos.length > 0) ||
+      Object.values(routeChangeEdits).some(
+        (edit) => edit.photos.length > 0
+      );
+
+    // An automatically suggested endpoint name must not silently rename
+    // the route during a photo-only proposal.
+    const shouldSubmitProposedName =
+      name.trim().length > 0 &&
+      name.trim() !== selectedExistingRoute.name &&
+      (routeNameEdited || hasStructuralRouteChange);
+
     return {
       routeId: selectedExistingRoute.id,
       proposalType: canonical.proposalType,
-      proposedName:
-        name.trim() &&
-        name.trim() !== selectedExistingRoute.name
-          ? name.trim()
-          : undefined,
+      proposedName: shouldSubmitProposedName
+        ? name.trim()
+        : undefined,
+      hasPhotoChanges: hasRouteChangePhotos,
       points,
       pointEdits,
       contributorRemarks: routeChangeRemarks.trim(),
@@ -3226,12 +3426,13 @@ export default function Contribution({
 
       if (!item) continue;
 
-      const pointPhotos = item.source === "base"
-        ? routeChangeEdits[item.key]?.photos ?? []
-        : item.point.photos;
+      const pointPhotos =
+        item.source === "base"
+          ? routeChangeEdits[item.key]?.photos ?? []
+          : item.point.photos;
 
-      // Upload sequentially. The database locks the proposal while enforcing
-      // the per-point limit, and each photo receives its own map_images row.
+      // The image RPC uses proposed_stop_order, so upload photos in the
+      // final visible sequence rather than canonical snapshot order.
       for (const photo of pointPhotos.slice(0, MAX_PHOTOS)) {
         const uploadError = await attachRouteChangeProposalImage(
           proposalId,
@@ -3246,6 +3447,371 @@ export default function Contribution({
     }
 
     return failures;
+  };
+
+  // ==========================================================
+  // DIRECT ADMIN ROUTE MODIFICATION
+  // ==========================================================
+
+  /**
+   * Uploads administrator route-change photos to the selected existing
+   * location, identifies the image created by this upload, and approves it.
+   *
+   * The image is only approved when its new image record can be identified
+   * uniquely and its creator matches the current administrator.
+   */
+  const uploadAdminRouteChangeImages = async (
+    placementPoints: (
+      | AutomaticBasePoint
+      | AutomaticAdditionPoint
+    )[],
+    createdPointIds: Map<
+      string,
+      { kind: PointKind; id: number }
+    >
+  ): Promise<number> => {
+    let failures = 0;
+
+    for (const item of placementPoints) {
+      let pointReference: {
+        kind: PointKind;
+        id: number;
+      };
+
+      if (item.source === "base") {
+        pointReference = {
+          kind: item.point.kind,
+          id: item.point.id,
+        };
+      } else if (item.point.existingId !== null) {
+        pointReference = {
+          kind: item.point.kind,
+          id: item.point.existingId,
+        };
+      } else {
+        const created = createdPointIds.get(item.key);
+
+        if (!created) {
+          failures += item.point.photos.length;
+          continue;
+        }
+
+        pointReference = created;
+      }
+
+      const pointPhotos =
+        item.source === "base"
+          ? routeChangeEdits[item.key]?.photos ?? []
+          : item.point.photos;
+
+      for (const photo of pointPhotos.slice(0, MAX_PHOTOS)) {
+        try {
+          // The upload helper returns the exact map_images row ID created by
+          // this request. Do not identify it through a before/after list or
+          // createdBy: admins can legitimately have NULL created_by under
+          // the existing database trigger's trusted-moderator branch.
+          const uploadResult = await attachMapImageWithId(
+            pointReference.kind,
+            pointReference.id,
+            photo.file
+          );
+
+          if (uploadResult.error || uploadResult.id === null) {
+            failures += 1;
+            continue;
+          }
+
+          // Moderation uses the exact ID returned by the INSERT. The backend
+          // then publishes the approved private image to public Storage.
+          await moderateAdminMapImage(
+            currentUserId,
+            uploadResult.id,
+            "approve"
+          );
+        } catch {
+          failures += 1;
+        }
+      }
+    }
+
+    return failures;
+  };
+
+  /**
+   * Applies an administrator's existing-route changes directly.
+   *
+   * It does not create a route-change proposal.
+   *
+   * New locations are submitted through the existing contribution RPC,
+   * which performs administrator auto-approval. Existing locations and
+   * the target route are then updated through the protected Route
+   * Management API.
+   */
+  const submitAdminRouteChangeDirectly = async (
+    placementPoints: (
+      | AutomaticBasePoint
+      | AutomaticAdditionPoint
+    )[]
+  ): Promise<number> => {
+    if (!isAdmin) {
+      throw new Error(
+        "Administrator access is required to apply route changes directly."
+      );
+    }
+
+    if (!selectedExistingRoute) {
+      throw new Error(
+        "Choose an approved route before saving changes."
+      );
+    }
+
+    const createdPointIds = new Map<
+      string,
+      { kind: PointKind; id: number }
+    >();
+
+    // --------------------------------------------------------
+    // 1. CREATE NEW LOCATIONS
+    // --------------------------------------------------------
+    // The existing submit_contribution RPC automatically
+    // approves newly created locations for administrators.
+    // --------------------------------------------------------
+
+    for (const point of routePoints) {
+      if (point.existingId !== null) {
+        continue;
+      }
+
+      let input: ContributionInput;
+
+      if (point.kind === "terminal") {
+        input = {
+          kind: "terminal",
+          existingId: null,
+          transportTypeId:
+            selectedExistingRoute.transportTypeId,
+          name: point.name.trim(),
+          description: "",
+          stopType: point.stopType,
+          latitude: point.latitude,
+          longitude: point.longitude,
+        };
+      } else {
+        input = {
+          kind: "stop",
+          existingId: null,
+          transportTypeId:
+            selectedExistingRoute.transportTypeId,
+          name: point.name.trim(),
+          description: point.description.trim(),
+          stopType: point.stopType,
+          latitude: point.latitude,
+          longitude: point.longitude,
+        };
+      }
+
+      const result = await submitContribution(input);
+
+      if (result.moderationStatus !== "approved") {
+        throw new Error(
+          "A new route location was not automatically approved. The route was not updated. Verify the administrator role before trying again."
+        );
+      }
+
+      const created = result.points.find(
+        (saved) => saved.kind === point.kind
+      );
+
+      if (!created) {
+        throw new Error(
+          `Unable to retrieve the newly created ${point.kind}.`
+        );
+      }
+
+      createdPointIds.set(point.key, {
+        kind: created.kind,
+        id: created.id,
+      });
+    }
+
+    // --------------------------------------------------------
+    // 2. RESOLVE THE COMPLETE FINAL ROUTE SEQUENCE
+    // --------------------------------------------------------
+
+    const finalStops = placementPoints.map((item) => {
+      if (item.source === "base") {
+        return {
+          kind: item.point.kind,
+          id: item.point.id,
+        };
+      }
+
+      if (item.point.existingId !== null) {
+        return {
+          kind: item.point.kind,
+          id: item.point.existingId,
+        };
+      }
+
+      const created = createdPointIds.get(item.key);
+
+      if (!created) {
+        throw new Error(
+          `Unable to resolve the newly created location "${item.name}".`
+        );
+      }
+
+      return created;
+    });
+
+    if (finalStops.length < 2 || finalStops.length > 100) {
+      throw new Error(
+        "The final route must contain between 2 and 100 locations."
+      );
+    }
+
+    // --------------------------------------------------------
+    // 3. APPLY EXISTING LOCATION NAME / COORDINATE EDITS
+    // --------------------------------------------------------
+    // Existing shared locations are updated as records.
+    // This does not create a route-change proposal.
+    // --------------------------------------------------------
+
+    for (const item of placementPoints) {
+      let original: ExistingPoint | undefined;
+      let nextName = "";
+      let nextLatitude = 0;
+      let nextLongitude = 0;
+
+      if (item.source === "base") {
+        original = item.point;
+
+        const edit = routeChangeEdits[item.key];
+
+        nextName = (edit?.name ?? original.name).trim();
+        nextLatitude =
+          edit?.latitude ?? original.latitude;
+        nextLongitude =
+          edit?.longitude ?? original.longitude;
+      } else {
+        if (item.point.existingId === null) {
+          // Newly created locations already contain their draft
+          // name and coordinates.
+          continue;
+        }
+
+        original = existingByKey.get(
+          pointKey(item.point.kind, item.point.existingId)
+        );
+
+        if (!original) {
+          throw new Error(
+            "An existing route location could not be loaded."
+          );
+        }
+
+        nextName = item.point.name.trim();
+        nextLatitude = item.point.latitude;
+        nextLongitude = item.point.longitude;
+      }
+
+      if (!original) {
+        throw new Error(
+          "An existing route location could not be resolved."
+        );
+      }
+
+      if (
+        !Number.isFinite(nextLatitude) ||
+        nextLatitude < -90 ||
+        nextLatitude > 90 ||
+        !Number.isFinite(nextLongitude) ||
+        nextLongitude < -180 ||
+        nextLongitude > 180
+      ) {
+        throw new Error(
+          `The coordinates for "${nextName}" are invalid.`
+        );
+      }
+
+      const updates: Record<string, unknown> = {};
+
+      if (nextName !== original.name) {
+        updates.name = nextName;
+      }
+
+      if (nextLatitude !== original.latitude) {
+        updates.latitude = nextLatitude;
+      }
+
+      if (nextLongitude !== original.longitude) {
+        updates.longitude = nextLongitude;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await updateRouteManagementRecord(
+          currentUserId,
+          original.kind,
+          original.id,
+          updates
+        );
+      }
+    }
+
+    // --------------------------------------------------------
+    // 4. DETERMINE THE ROUTE NAME
+    // --------------------------------------------------------
+    // A photo-only change must not accidentally rename the route
+    // because the automatically suggested endpoint name differs
+    // from its currently saved name.
+    // --------------------------------------------------------
+
+    const hasStructuralRouteChange =
+      routePoints.length > 0 ||
+      routeChangeRemovedKeys.length > 0;
+
+    const hasExplicitRouteNameChange =
+      routeNameEdited &&
+      name.trim().length > 0 &&
+      name.trim() !== selectedExistingRoute.name;
+
+    const shouldUpdateRouteName =
+      name.trim().length > 0 &&
+      name.trim() !== selectedExistingRoute.name &&
+      (hasExplicitRouteNameChange || hasStructuralRouteChange);
+
+    const finalRouteName = shouldUpdateRouteName
+      ? name.trim()
+      : selectedExistingRoute.name;
+
+    // --------------------------------------------------------
+    // 5. UPDATE THE EXISTING ROUTE DIRECTLY
+    // --------------------------------------------------------
+    // Preserve the existing route ID and replace only its
+    // configuration and ordered route_stops sequence.
+    // --------------------------------------------------------
+
+    await updateRouteManagementRecord(
+      currentUserId,
+      "route",
+      selectedExistingRoute.id,
+      {
+        name: finalRouteName,
+        transport_type_id:
+          selectedExistingRoute.transportTypeId,
+        variant_id: selectedExistingRoute.variantId,
+        stops: finalStops,
+      }
+    );
+
+    // --------------------------------------------------------
+    // 6. UPLOAD AND APPROVE ADMIN-ATTACHED PHOTOS
+    // --------------------------------------------------------
+
+    return uploadAdminRouteChangeImages(
+      placementPoints,
+      createdPointIds
+    );
   };
 
   // ==========================================================
@@ -3277,6 +3843,50 @@ export default function Contribution({
           );
         }
 
+        // ----------------------------------------------------
+        // ADMIN DIRECT-SAVE PATH
+        // ----------------------------------------------------
+        // Administrators must not create pending route-change
+        // proposals for their own modifications.
+        // ----------------------------------------------------
+
+        if (isAdmin) {
+          const photoFailures =
+            await submitAdminRouteChangeDirectly(
+              placement.points as (
+                | AutomaticBasePoint
+                | AutomaticAdditionPoint
+              )[]
+            );
+
+          setShowModal(false);
+          resetForm();
+
+          if (!modalOnly) {
+            void loadMine();
+          }
+
+          setNotice(
+            photoFailures > 0
+              ? `The route was updated successfully, but ${photoFailures} photo(s) could not be uploaded or approved. Check Map Image Review.`
+              : "Route updated successfully. The administrator's changes were applied directly without pending review."
+          );
+
+          // Refresh Route Management after the direct update succeeds.
+          if (modalOnly) {
+            onModalOnlySubmitted?.();
+          }
+
+          return;
+        }
+
+        // ----------------------------------------------------
+        // REGULAR CONTRIBUTOR PROPOSAL PATH
+        // ----------------------------------------------------
+        // This is unchanged: non-admin contributors create
+        // proposals that remain pending until admin review.
+        // ----------------------------------------------------
+
         const proposalInput = buildRouteChangeInput();
 
         if (!proposalInput) {
@@ -3298,7 +3908,10 @@ export default function Contribution({
 
         setShowModal(false);
         resetForm();
-        void loadMine();
+
+        if (!modalOnly) {
+          void loadMine();
+        }
 
         setNotice(
           photoFailures > 0
@@ -3306,8 +3919,18 @@ export default function Contribution({
             : `Route-change proposal #${result.proposalId} submitted for admin review. The approved route remains unchanged until approval.`
         );
 
+        // Route Management refreshes its pending-review queue only after
+        // the proposal itself has actually been submitted successfully.
+        if (modalOnly) {
+          onModalOnlySubmitted?.();
+        }
+
         return;
       }
+
+      // ======================================================
+      // NORMAL CONTRIBUTION SUBMISSION
+      // ======================================================
 
       const input = buildInput();
 
@@ -3350,7 +3973,10 @@ export default function Contribution({
 
       setShowModal(false);
       resetForm();
-      void loadMine();
+
+      if (!modalOnly) {
+        void loadMine();
+      }
 
       const autoApproved =
         result.moderationStatus === "approved";
@@ -3364,6 +3990,12 @@ export default function Contribution({
             ? "Submitted and approved. It can now appear on the map."
             : "Submitted! An admin will review it before it appears on the map."
       );
+
+      // Notify Route Management after the normal route or terminal
+      // contribution has been created successfully.
+      if (modalOnly) {
+        onModalOnlySubmitted?.();
+      }
     } catch (error: unknown) {
       setFormError(
         error instanceof Error
@@ -3379,10 +4011,8 @@ export default function Contribution({
   // NAVIGATION AND DISPLAY DATA
   // ==========================================================
 
-  const terminalPhotoPreviews: PhotoPreview[] = photos.map((photo) => ({
-    previewUrl: photo.previewUrl,
-    fileName: photo.file.name,
-  }));
+  const terminalPhotoPreviews: PhotoPreview[] =
+    toPhotoPreviews(photos);
 
   const highlightedContributionKey =
     highlightedProposalId !== null
@@ -3394,67 +4024,29 @@ export default function Contribution({
   // ==========================================================
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#f7f7f7]">
-      <AppSidebar
-        currentUserId={currentUserId}
-        isAdmin={isAdmin}
-        activeItem="Your Contribution"
-      />
+    <main
+      className={
+        modalOnly
+          ? "relative"
+          : "relative h-screen w-screen overflow-hidden bg-[#f7f7f7]"
+      }
+    >
+      {!modalOnly && (
+        <ContributionPageContent
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          onLogout={onLogout}
+          onOpenModal={openModal}
+          contributions={mine}
+          loading={mineLoading}
+          error={mineError}
+          notificationProposalError={notificationProposalError}
+          highlightedContributionKey={highlightedContributionKey}
+        />
+      )}
 
-      <MapHeader
-        title="Your Contributions"
-        description="Add terminals and stops, create routes, or propose changes to an existing approved route."
-      >
-        <div className="relative flex shrink-0 items-center justify-end gap-3">
-          <ProfileDropdown
-            currentUserId={currentUserId}
-            onLogout={async () => {
-              onLogout();
-            }}
-          />
-        </div>
-      </MapHeader>
-
-      <section className="absolute inset-0 z-0 ml-[64px] overflow-y-auto pt-[10px] sm:ml-[72px] lg:ml-[250px]">
-        <div className="mx-auto w-full max-w-[1050px] px-5 pb-12 pt-[105px]">
-          <button
-            type="button"
-            onClick={openModal}
-            className="group mt-7 flex w-full items-center gap-4 rounded-xl border border-gray-200 bg-white px-5 py-4 text-left shadow-[0_2px_8px_rgba(0,0,0,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-gray-50 hover:shadow-[0_4px_12px_rgba(0,0,0,0.14)]"
-          >
-            <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-[#12395A] text-white transition-transform duration-200 group-hover:scale-105">
-              <Plus size={21} strokeWidth={2.2} />
-            </div>
-
-            <div>
-              <p className="text-[15px] font-semibold text-gray-900">
-                Add a contribution
-              </p>
-
-              <p className="mt-0.5 text-[13px] text-gray-500">
-                Add a terminal, create a new route, or propose changes to an existing route.
-              </p>
-            </div>
-          </button>
-
-          {notificationProposalError && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-            >
-              {notificationProposalError}
-            </div>
-          )}
-
-          <ContributionHistory
-            contributions={mine}
-            loading={mineLoading}
-            error={mineError}
-            highlightedContributionKey={highlightedContributionKey}
-          />
-        </div>
-      </section>
-
+      {/* The same existing contribution modal is used by both the regular
+          Contribution page and the modal-only Route Management integration. */}
       {showModal && (
         <ContributionFormModal
           state={{
@@ -3511,6 +4103,7 @@ export default function Contribution({
           }}
           actions={{
             onClose: closeModal,
+            onDismissError: () => setFormError(""),
             onSwitchAction: switchFormAction,
             onVehicleTypeChange: handleVehicleTypeChange,
             onVariantChange: setVariantId,
@@ -3576,22 +4169,10 @@ export default function Contribution({
         />
       )}
 
-      {notice && (
-        <div className="fixed bottom-5 right-5 z-[9000] max-w-sm rounded-xl bg-[#12395A] px-4 py-3 text-sm text-white shadow-xl">
-          <div className="flex items-start gap-3">
-            <p>{notice}</p>
-
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => setNotice("")}
-              className="shrink-0 text-lg leading-none text-white/80 hover:text-white"
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
+      <ContributionSuccessNotice
+        message={notice}
+        onDismiss={() => setNotice("")}
+      />
     </main>
   );
 }

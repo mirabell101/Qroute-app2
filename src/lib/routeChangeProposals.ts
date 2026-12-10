@@ -1,3 +1,4 @@
+
 import { supabase } from "@/lib/supabase";
 import { validateImage } from "@/lib/mapImages";
 
@@ -8,7 +9,9 @@ export type RouteChangeProposalType =
   | "extend_route"
   | "combined"
   | "remove_points";
+
 export type RouteChangePointKind = "terminal" | "stop";
+
 export type RouteChangeStopKind = "road_stop" | "train_station";
 
 export type RouteChangeProposalPointInput =
@@ -32,14 +35,19 @@ export type RouteChangeProposalPointInput =
 export interface RouteChangePointEditInput {
   /** One-based index in the canonical sequence sent to the existing proposal RPC. */
   stopOrder: number;
+
   /** Final one-based position. Removed original points use a temporary positive position. */
   proposedStopOrder: number;
+
   proposedName?: string;
+
   /** Coordinates are included only when an existing shared location is moved. */
   latitude?: number;
   longitude?: number;
+
   /** Marks an original shared point that is replaced by a newly proposed location. */
   removeFromRoute?: boolean;
+
   /** Canonical stop_order of the original point replaced by this new point. */
   replacesStopOrder?: number;
 }
@@ -49,6 +57,15 @@ export interface RouteChangeProposalWithEditsInput {
   proposalType: RouteChangeProposalType;
   proposedName?: string;
   contributorRemarks?: string;
+
+  /**
+   * True when this proposal includes newly selected route-point photos.
+   *
+   * This flag is forwarded to the database because photos are attached
+   * after the pending route-change proposal has been created.
+   */
+  hasPhotoChanges?: boolean;
+
   points: RouteChangeProposalPointInput[];
   pointEdits: RouteChangePointEditInput[];
 }
@@ -77,9 +94,11 @@ interface RpcResult {
 }
 
 /**
- * New proposal RPCs are added through a migration. Cast only the RPC method
- * signature so this helper remains usable before the generated Supabase
- * Database type file is refreshed with those new function declarations.
+ * New proposal RPCs are added through migrations.
+ *
+ * Cast only the RPC method signature so this helper remains usable before
+ * the generated Supabase Database type file is refreshed with the new
+ * function declarations.
  */
 const callRpc = supabase.rpc.bind(supabase) as unknown as (
   functionName: string,
@@ -88,6 +107,17 @@ const callRpc = supabase.rpc.bind(supabase) as unknown as (
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRouteChangeProposalType(
+  value: unknown
+): value is RouteChangeProposalType {
+  return (
+    value === "insert_point" ||
+    value === "extend_route" ||
+    value === "combined" ||
+    value === "remove_points"
+  );
 }
 
 function serializeProposalPoint(point: RouteChangeProposalPointInput) {
@@ -119,7 +149,9 @@ function serializeProposalPoint(point: RouteChangeProposalPointInput) {
   };
 }
 
-function parseProposalResult(value: unknown): SubmittedRouteChangeProposal {
+function parseProposalResult(
+  value: unknown
+): SubmittedRouteChangeProposal {
   if (!isRecord(value)) {
     throw new Error("The proposal service returned an invalid response.");
   }
@@ -129,38 +161,41 @@ function parseProposalResult(value: unknown): SubmittedRouteChangeProposal {
   const proposalType = value.proposal_type;
 
   if (
-    !Number.isSafeInteger(proposalId) || proposalId < 1 ||
-    !Number.isSafeInteger(routeId) || routeId < 1 ||
-    (proposalType !== "insert_point" &&
-      proposalType !== "extend_route" &&
-      proposalType !== "combined" &&
-      proposalType !== "remove_points") ||
+    !Number.isSafeInteger(proposalId) ||
+    proposalId < 1 ||
+    !Number.isSafeInteger(routeId) ||
+    routeId < 1 ||
+    !isRouteChangeProposalType(proposalType) ||
     value.moderation_status !== "pending" ||
     !Array.isArray(value.points)
   ) {
     throw new Error("The proposal service returned an incomplete response.");
   }
 
-  const points = value.points.map((rawPoint): SubmittedRouteChangePoint => {
-    if (!isRecord(rawPoint)) {
-      throw new Error("The proposal service returned an invalid route point.");
-    }
+  const points = value.points.map(
+    (rawPoint): SubmittedRouteChangePoint => {
+      if (!isRecord(rawPoint)) {
+        throw new Error("The proposal service returned an invalid route point.");
+      }
 
-    const id = Number(rawPoint.id);
-    if (
-      (rawPoint.kind !== "terminal" && rawPoint.kind !== "stop") ||
-      !Number.isSafeInteger(id) || id < 1 ||
-      typeof rawPoint.is_new_point !== "boolean"
-    ) {
-      throw new Error("The proposal service returned an invalid route point.");
-    }
+      const id = Number(rawPoint.id);
 
-    return {
-      kind: rawPoint.kind,
-      id,
-      isNewPoint: rawPoint.is_new_point,
-    };
-  });
+      if (
+        (rawPoint.kind !== "terminal" && rawPoint.kind !== "stop") ||
+        !Number.isSafeInteger(id) ||
+        id < 1 ||
+        typeof rawPoint.is_new_point !== "boolean"
+      ) {
+        throw new Error("The proposal service returned an invalid route point.");
+      }
+
+      return {
+        kind: rawPoint.kind,
+        id,
+        isNewPoint: rawPoint.is_new_point,
+      };
+    }
+  );
 
   return {
     proposalId,
@@ -172,8 +207,14 @@ function parseProposalResult(value: unknown): SubmittedRouteChangeProposal {
 }
 
 /**
- * Submits the complete route sequence plus proposed name changes to original
- * or reused locations. The server stores those edits as pending proposal data.
+ * Submits the complete route sequence, proposed route name, point edits,
+ * lifecycle changes, and optional photo-change indicator.
+ *
+ * The server stores the route edits as pending proposal data.
+ *
+ * Photos are uploaded and attached separately after the proposal is created.
+ * When photos are included, hasPhotoChanges must be true so the database
+ * recognizes the intended photo-only proposal.
  */
 export async function submitRouteChangeProposalWithEdits(
   input: RouteChangeProposalWithEditsInput
@@ -181,16 +222,48 @@ export async function submitRouteChangeProposalWithEdits(
   if (!Number.isSafeInteger(input.routeId) || input.routeId < 1) {
     throw new Error("Choose a valid approved route.");
   }
-  if (!Array.isArray(input.points) || input.points.length < 2 || input.points.length > 100) {
-    throw new Error("A proposed route must contain between 2 and 100 locations.");
+
+  if (!isRouteChangeProposalType(input.proposalType)) {
+    throw new Error("Choose a valid route-change proposal type.");
   }
 
-  if (input.pointEdits.length !== input.points.length) {
-    throw new Error("Every proposed route location must have a final sequence position.");
+  if (
+    !Array.isArray(input.points) ||
+    input.points.length < 2 ||
+    input.points.length > 100
+  ) {
+    throw new Error(
+      "A proposed route must contain between 2 and 100 locations."
+    );
+  }
+
+  if (
+    !Array.isArray(input.pointEdits) ||
+    input.pointEdits.length !== input.points.length
+  ) {
+    throw new Error(
+      "Every proposed route location must have a final sequence position."
+    );
+  }
+
+  if (
+    input.hasPhotoChanges !== undefined &&
+    typeof input.hasPhotoChanges !== "boolean"
+  ) {
+    throw new Error("The photo-change indicator must be a boolean.");
+  }
+
+  if (input.proposedName !== undefined) {
+    const proposedName = input.proposedName.trim();
+
+    if (proposedName.length > 180) {
+      throw new Error("The proposed route name cannot exceed 180 characters.");
+    }
   }
 
   const pointEdits = input.pointEdits.map((edit) => {
     const isRemoved = edit.removeFromRoute === true;
+
     if (
       !Number.isSafeInteger(edit.stopOrder) ||
       edit.stopOrder < 1 ||
@@ -204,13 +277,25 @@ export async function submitRouteChangeProposalWithEdits(
 
     if (edit.proposedName !== undefined) {
       const proposedName = edit.proposedName.trim();
+
       if (!proposedName || proposedName.length > 120) {
-        throw new Error("Proposed terminal and stop names must contain 1 to 120 characters.");
+        throw new Error(
+          "Proposed terminal and stop names must contain 1 to 120 characters."
+        );
       }
     }
 
-    if (isRemoved && (edit.proposedName !== undefined || edit.latitude !== undefined || edit.longitude !== undefined)) {
-      throw new Error("A replaced original location cannot also receive name or coordinate edits.");
+    if (
+      isRemoved &&
+      (
+        edit.proposedName !== undefined ||
+        edit.latitude !== undefined ||
+        edit.longitude !== undefined
+      )
+    ) {
+      throw new Error(
+        "A replaced original location cannot also receive name or coordinate edits."
+      );
     }
 
     if (edit.replacesStopOrder !== undefined) {
@@ -221,34 +306,55 @@ export async function submitRouteChangeProposalWithEdits(
         edit.replacesStopOrder > input.points.length ||
         edit.replacesStopOrder === edit.stopOrder
       ) {
-        throw new Error("A replacement point has an invalid original location reference.");
+        throw new Error(
+          "A replacement point has an invalid original location reference."
+        );
       }
     }
 
     const hasLatitude = edit.latitude !== undefined;
     const hasLongitude = edit.longitude !== undefined;
+
     if (hasLatitude !== hasLongitude) {
-      throw new Error("Both latitude and longitude are required for a location move.");
+      throw new Error(
+        "Both latitude and longitude are required for a location move."
+      );
     }
+
     if (hasLatitude && hasLongitude) {
       if (
-        !Number.isFinite(edit.latitude) || edit.latitude! < -90 || edit.latitude! > 90 ||
-        !Number.isFinite(edit.longitude) || edit.longitude! < -180 || edit.longitude! > 180
+        !Number.isFinite(edit.latitude) ||
+        edit.latitude! < -90 ||
+        edit.latitude! > 90 ||
+        !Number.isFinite(edit.longitude) ||
+        edit.longitude! < -180 ||
+        edit.longitude! > 180
       ) {
-        throw new Error("A proposed location has invalid coordinates.");
+        throw new Error(
+          "A proposed location has invalid coordinates."
+        );
       }
     }
 
     return {
       stop_order: edit.stopOrder,
       proposed_stop_order: edit.proposedStopOrder,
+
       ...(edit.proposedName !== undefined
         ? { proposed_name: edit.proposedName.trim() }
         : {}),
+
       ...(hasLatitude && hasLongitude
-        ? { latitude: edit.latitude, longitude: edit.longitude }
+        ? {
+            latitude: edit.latitude,
+            longitude: edit.longitude,
+          }
         : {}),
-      ...(isRemoved ? { remove_from_route: true } : {}),
+
+      ...(isRemoved
+        ? { remove_from_route: true }
+        : {}),
+
       ...(edit.replacesStopOrder !== undefined
         ? { replaces_stop_order: edit.replacesStopOrder }
         : {}),
@@ -259,43 +365,76 @@ export async function submitRouteChangeProposalWithEdits(
   const seenProposedOrders = new Set<number>();
   const removedOrders = new Set<number>();
   const replacementTargets = new Set<number>();
+
   for (const edit of pointEdits) {
     if (seenOrders.has(edit.stop_order)) {
-      throw new Error("A route location can only have one proposal edit.");
+      throw new Error(
+        "A route location can only have one proposal edit."
+      );
     }
+
     if (seenProposedOrders.has(edit.proposed_stop_order)) {
-      throw new Error("Two route locations cannot occupy the same temporary sequence position.");
+      throw new Error(
+        "Two route locations cannot occupy the same temporary sequence position."
+      );
     }
-    if (edit.remove_from_route === true) removedOrders.add(edit.stop_order);
+
+    if (edit.remove_from_route === true) {
+      removedOrders.add(edit.stop_order);
+    }
+
     if (typeof edit.replaces_stop_order === "number") {
       if (replacementTargets.has(edit.replaces_stop_order)) {
-        throw new Error("An original location cannot be replaced more than once.");
+        throw new Error(
+          "An original location cannot be replaced more than once."
+        );
       }
+
       replacementTargets.add(edit.replaces_stop_order);
     }
+
     seenOrders.add(edit.stop_order);
     seenProposedOrders.add(edit.proposed_stop_order);
   }
 
-  // A replacement is always paired with an original route location marked
-  // for removal. Unpaired removals are valid: they represent a genuine
-  // deletion request rather than a stop/terminal conversion.
+  if (
+    seenOrders.size !== input.points.length ||
+    seenProposedOrders.size !== input.points.length
+  ) {
+    throw new Error(
+      "The proposed route sequence mapping is incomplete."
+    );
+  }
+
+  // A replacement must be paired with an original route location
+  // marked for removal. Unpaired removals remain valid: they represent
+  // genuine deletion requests rather than stop/terminal conversions.
   for (const order of replacementTargets) {
     if (!removedOrders.has(order)) {
-      throw new Error("A replacement point must refer to an original location marked for removal.");
+      throw new Error(
+        "A replacement point must refer to an original location marked for removal."
+      );
     }
   }
 
   if (input.proposalType === "remove_points") {
-    if (removedOrders.size === 0 || replacementTargets.size > 0 ||
-        input.points.some((point) => point.existingId == null)) {
-      throw new Error("A removal-only proposal must remove at least one existing location and cannot add or convert locations.");
+    if (
+      removedOrders.size === 0 ||
+      replacementTargets.size > 0 ||
+      input.points.some((point) => point.existingId == null)
+    ) {
+      throw new Error(
+        "A removal-only proposal must remove at least one existing location and cannot add or convert locations."
+      );
     }
   }
 
   const remarks = input.contributorRemarks?.trim() ?? "";
+
   if (remarks.length > 1000) {
-    throw new Error("Contributor remarks cannot exceed 1,000 characters.");
+    throw new Error(
+      "Contributor remarks cannot exceed 1,000 characters."
+    );
   }
 
   const payload: Record<string, unknown> = {
@@ -308,20 +447,41 @@ export async function submitRouteChangeProposalWithEdits(
     payload.proposed_name = input.proposedName.trim() || null;
   }
 
-  const { data, error } = await callRpc("submit_route_change_proposal_with_lifecycle_edits", {
-    p_route_id: input.routeId,
-    p_proposal_type: input.proposalType,
-    p_payload: payload,
-  });
+  // The lifecycle RPC forwards this indicator to the underlying
+  // proposal RPCs. It is necessary because image attachment happens
+  // after the pending proposal is created.
+  if (input.hasPhotoChanges === true) {
+    payload.has_photo_changes = true;
+  }
 
-  if (error) throw new Error(error.message);
+  const { data, error } = await callRpc(
+    "submit_route_change_proposal_with_lifecycle_edits",
+    {
+      p_route_id: input.routeId,
+      p_proposal_type: input.proposalType,
+      p_payload: payload,
+    }
+  );
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return parseProposalResult(data);
 }
 
 /**
- * Uploads a route-change photo into the private map-images bucket and then
- * attaches it to the exact ordered point inside the pending proposal.
+ * Uploads a route-change photo into the private map-images bucket
+ * and then attaches it to the exact ordered point inside the pending
+ * proposal.
+ *
  * It does not create a direct map_images attachment outside the proposal.
+ *
+ * The database enforces:
+ * - Contributor ownership of the pending proposal.
+ * - Proposal-point membership.
+ * - Storage-path ownership.
+ * - A maximum of three photos per proposal point.
  */
 export async function attachRouteChangeProposalImage(
   proposalId: number,
@@ -330,26 +490,42 @@ export async function attachRouteChangeProposalImage(
   caption: string | null = null
 ): Promise<string | null> {
   const validationError = validateImage(file);
-  if (validationError) return validationError;
+
+  if (validationError) {
+    return validationError;
+  }
 
   if (
-    !Number.isSafeInteger(proposalId) || proposalId < 1 ||
-    !Number.isSafeInteger(stopOrder) || stopOrder < 1
+    !Number.isSafeInteger(proposalId) ||
+    proposalId < 1 ||
+    !Number.isSafeInteger(stopOrder) ||
+    stopOrder < 1
   ) {
     return "The route proposal or point sequence is invalid.";
   }
 
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  if (authError) return authError.message;
-  const user = authData.user;
-  if (!user) return "Please sign in to upload a proposal photo.";
+  const { data: authData, error: authError } =
+    await supabase.auth.getUser();
 
-  const extension = file.type === "image/png"
-    ? "png"
-    : file.type === "image/webp"
-      ? "webp"
-      : "jpg";
-  const storagePath = `${user.id}/route-change-proposals/${proposalId}/${stopOrder}/${crypto.randomUUID()}.${extension}`;
+  if (authError) {
+    return authError.message;
+  }
+
+  const user = authData.user;
+
+  if (!user) {
+    return "Please sign in to upload a proposal photo.";
+  }
+
+  const extension =
+    file.type === "image/png"
+      ? "png"
+      : file.type === "image/webp"
+        ? "webp"
+        : "jpg";
+
+  const storagePath =
+    `${user.id}/route-change-proposals/${proposalId}/${stopOrder}/${crypto.randomUUID()}.${extension}`;
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET)
@@ -358,17 +534,30 @@ export async function attachRouteChangeProposalImage(
       upsert: false,
     });
 
-  if (uploadError) return uploadError.message;
+  if (uploadError) {
+    return uploadError.message;
+  }
 
-  const { error: attachError } = await callRpc("submit_route_change_proposal_image", {
-    p_proposal_id: proposalId,
-    p_stop_order: stopOrder,
-    p_storage_path: storagePath,
-    p_caption: caption,
-  });
+  const { error: attachError } = await callRpc(
+    "submit_route_change_proposal_image",
+    {
+      p_proposal_id: proposalId,
+      p_stop_order: stopOrder,
+      p_storage_path: storagePath,
+      p_caption: caption,
+    }
+  );
 
   if (attachError) {
-    await supabase.storage.from(BUCKET).remove([storagePath]);
+    // Remove the uploaded object if the database could not attach it.
+    const { error: cleanupError } = await supabase.storage
+      .from(BUCKET)
+      .remove([storagePath]);
+
+    if (cleanupError) {
+      return `${attachError.message} The uploaded file could not be cleaned up: ${cleanupError.message}`;
+    }
+
     return attachError.message;
   }
 
