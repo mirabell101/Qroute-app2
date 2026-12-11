@@ -8,7 +8,6 @@ import {
   getSupabaseAdminClient,
   getSupabaseClientForAccessToken,
 } from "../supabaseClient.ts";
-
 import {
   publishApprovedMapImagesForLocation,
   publishApprovedMapImagesForProposal,
@@ -29,8 +28,7 @@ const moderationActions = [
 ] as const;
 type ModerationAction = (typeof moderationActions)[number];
 
-const routeChangeProposalActions = ["approve", "reject"] as const;
-type RouteChangeProposalAction = (typeof routeChangeProposalActions)[number];
+type RouteChangeProposalAction = "approve" | "reject";
 
 function getAccessToken(res: Response): string | null {
   const token = res.locals.accessToken;
@@ -39,15 +37,9 @@ function getAccessToken(res: Response): string | null {
 
 type ExpressRouteParam = string | string[] | undefined;
 
-/**
- * Express route params may be represented as string arrays by the installed
- * Express type definitions. Route identifiers and entity names must be a
- * single scalar value; reject arrays instead of coercing them.
- */
+/** Reject array-valued route params rather than coercing them. */
 function getSingleRouteParam(value: ExpressRouteParam): string | null {
-  return typeof value === "string" && value.length > 0
-    ? value
-    : null;
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function parseId(value: ExpressRouteParam): number | null {
@@ -75,20 +67,11 @@ function isModerationAction(value: unknown): value is ModerationAction {
 function isRouteChangeProposalAction(
   value: unknown,
 ): value is RouteChangeProposalAction {
-  return (
-    typeof value === "string" &&
-    routeChangeProposalActions.some((action) => action === value)
-  );
+  return value === "approve" || value === "reject";
 }
 
-function getObjectBody(
-  value: unknown,
-): Record<string, unknown> | null {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value)
-  )
+function getObjectBody(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
@@ -98,10 +81,7 @@ function filterPayload(
   allowedFields: readonly string[],
 ): Record<string, unknown> | null {
   const keys = Object.keys(body);
-  if (
-    keys.length === 0 ||
-    keys.some((key) => !allowedFields.includes(key))
-  ) {
+  if (keys.length === 0 || keys.some((key) => !allowedFields.includes(key))) {
     return null;
   }
   return body;
@@ -125,9 +105,8 @@ function sendError(
     return;
   }
 
-  // A proposal may become stale after submission (for example, a shared
-  // stop/terminal was edited or the route sequence changed). The database
-  // raises SQLSTATE 40001 for these approval-time conflicts.
+  // SQLSTATE 40001 is used by proposal approval when the saved proposal or
+  // one of its shared locations no longer matches the current route state.
   if (code === "40001") {
     res.status(409).json({
       success: false,
@@ -152,13 +131,9 @@ function sendError(
     }
 
     const pointType =
-      typeof conflict?.pointType === "string"
-        ? conflict.pointType
-        : "point";
+      typeof conflict?.pointType === "string" ? conflict.pointType : "point";
     const pointName =
-      typeof conflict?.pointName === "string"
-        ? ` "${conflict.pointName}"`
-        : "";
+      typeof conflict?.pointName === "string" ? ` "${conflict.pointName}"` : "";
     const routes = Array.isArray(conflict?.routes)
       ? conflict.routes
           .filter(
@@ -174,9 +149,7 @@ function sendError(
           )
           .map((route) => `${route.name} (ID ${route.id})`)
       : [];
-    const routeDetails = routes.length
-      ? routes.join(", ")
-      : "another route";
+    const routeDetails = routes.length ? routes.join(", ") : "another route";
 
     res.status(409).json({
       success: false,
@@ -212,10 +185,7 @@ function sendError(
   }
 
   console.error("[routeManagement] Request failed:", error);
-  res.status(500).json({
-    success: false,
-    message: fallbackMessage,
-  });
+  res.status(500).json({ success: false, message: fallbackMessage });
 }
 
 async function callManagementRpc(
@@ -256,10 +226,7 @@ router.use(requireAuth, requireRouteReviewer);
 router.get("/", async (_req: Request, res: Response) => {
   const accessToken = getAccessToken(res);
   if (!accessToken) {
-    res.status(401).json({
-      success: false,
-      message: "Authentication required.",
-    });
+    res.status(401).json({ success: false, message: "Authentication required." });
     return;
   }
 
@@ -268,24 +235,14 @@ router.get("/", async (_req: Request, res: Response) => {
       getSupabaseClientForAccessToken(accessToken),
     );
 
-    // The data loader returns the complete proposal format, including
-    // combined proposals, removals, replacements, proposed order, point
-    // edits, and contributor remarks. Keep the API response transparent so
-    // the reviewer UI receives the database-backed proposal details intact.
+    // Preserve the complete proposal data, including route changes, point
+    // edits, contributor remarks, and persistent structural/photo-only groups.
     res.setHeader("Cache-Control", "no-store");
-    res.json({
-      success: true,
-      records,
-    });
+    res.json({ success: true, records });
   } catch (error: unknown) {
-    sendError(
-      res,
-      error,
-      "Unable to load Route Management records.",
-    );
+    sendError(res, error, "Unable to load Route Management records.");
   }
 });
-
 
 // ============================================================
 // ADMIN-ONLY ROUTE ARCHIVE RECOVERY STATUS
@@ -296,7 +253,6 @@ router.get(
   requireAdmin,
   async (_req: Request, res: Response) => {
     const accessToken = getAccessToken(res);
-
     if (!accessToken) {
       res.status(401).json({
         success: false,
@@ -307,41 +263,25 @@ router.get(
 
     try {
       const supabase = getSupabaseClientForAccessToken(accessToken);
+      const [routeRecoveryResult, standaloneLocationRecoveryResult] =
+        await Promise.all([
+          supabase.rpc("get_route_archive_recovery_status"),
+          supabase.rpc("get_standalone_location_archive_recovery_status"),
+        ]);
 
-      const [
-        routeRecoveryResult,
-        standaloneLocationRecoveryResult,
-      ] = await Promise.all([
-        supabase.rpc("get_route_archive_recovery_status"),
-        supabase.rpc("get_standalone_location_archive_recovery_status"),
-      ]);
-
-      if (routeRecoveryResult.error) {
-        throw routeRecoveryResult.error;
-      }
-
+      if (routeRecoveryResult.error) throw routeRecoveryResult.error;
       if (standaloneLocationRecoveryResult.error) {
         throw standaloneLocationRecoveryResult.error;
       }
 
       res.setHeader("Cache-Control", "no-store");
-
       res.json({
         success: true,
-
-        // Preserve the existing property for frontend compatibility.
         recovery: routeRecoveryResult.data,
-
-        // New recovery data for independently archived stops and terminals.
-        standaloneLocationRecovery:
-          standaloneLocationRecoveryResult.data,
+        standaloneLocationRecovery: standaloneLocationRecoveryResult.data,
       });
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to load archive recovery status.",
-      );
+      sendError(res, error, "Unable to load archive recovery status.");
     }
   },
 );
@@ -366,13 +306,8 @@ router.post(
       Object.keys(body ?? {}).some(
         (key) => !["action", "moderation_note"].includes(key),
       ) ||
-      (
-        moderationNote !== undefined &&
-        (
-          typeof moderationNote !== "string" ||
-          moderationNote.length > 500
-        )
-      )
+      (moderationNote !== undefined &&
+        (typeof moderationNote !== "string" || moderationNote.length > 500))
     ) {
       res.status(400).json({
         success: false,
@@ -382,23 +317,14 @@ router.post(
     }
 
     try {
-      const result = await callManagementRpc(
-        res,
-        entityType,
-        action,
-        id,
-        {
-          ...(action === "reject"
-            ? { moderation_note: moderationNote ?? "" }
-            : {}),
-        },
-      );
+      const result = await callManagementRpc(res, entityType, action, id, {
+        ...(action === "reject"
+          ? { moderation_note: moderationNote ?? "" }
+          : {}),
+      });
 
-      // A stop/terminal approval can automatically approve its directly
-      // attached pending photographs through the existing database trigger.
-      // Publish those photographs only after the moderation transaction has
-      // succeeded. Proposal-specific photographs are published by the
-      // proposal moderation handler below, not by this location handler.
+      // A stop/terminal approval can approve directly attached pending images.
+      // Publish only after that moderation transaction has succeeded.
       const publication =
         action === "approve" &&
         (entityType === "stop" || entityType === "terminal")
@@ -417,17 +343,13 @@ router.post(
         });
       }
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to moderate the pending contribution.",
-      );
+      sendError(res, error, "Unable to moderate the pending contribution.");
     }
   },
 );
 
 // ============================================================
-// ROUTE CHANGE PROPOSAL MODERATION
+// INDIVIDUAL ROUTE CHANGE PROPOSAL MODERATION
 // ============================================================
 
 router.post(
@@ -444,13 +366,8 @@ router.post(
       Object.keys(body ?? {}).some(
         (key) => !["action", "moderation_note"].includes(key),
       ) ||
-      (
-        moderationNote !== undefined &&
-        (
-          typeof moderationNote !== "string" ||
-          moderationNote.length > 500
-        )
-      )
+      (moderationNote !== undefined &&
+        (typeof moderationNote !== "string" || moderationNote.length > 500))
     ) {
       res.status(400).json({
         success: false,
@@ -462,10 +379,7 @@ router.post(
 
     const accessToken = getAccessToken(res);
     if (!accessToken) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required.",
-      });
+      res.status(401).json({ success: false, message: "Authentication required." });
       return;
     }
 
@@ -476,16 +390,13 @@ router.post(
         p_proposal_id: proposalId,
         p_action: action,
         p_moderation_note:
-          typeof moderationNote === "string"
-            ? moderationNote.trim()
-            : "",
+          typeof moderationNote === "string" ? moderationNote.trim() : "",
       });
 
       if (error) throw error;
 
-      // The proposal RPC and its triggers approve/reject proposal-owned
-      // photographs transactionally. Only after it returns an approved
-      // proposal do we copy those approved files into the public bucket.
+      // The individual proposal RPC and its triggers own the parent proposal
+      // decision. Publish its images only after a successful approval result.
       const proposalWasApproved =
         data !== null &&
         typeof data === "object" &&
@@ -501,17 +412,10 @@ router.post(
             )
           : null;
 
-      res.json({
-        success: true,
-        result: data,
-        ...(publication ? { publication } : {}),
-      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, result: data, ...(publication ? { publication } : {}) });
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to moderate the route change proposal.",
-      );
+      sendError(res, error, "Unable to moderate the route change proposal.");
     }
   },
 );
@@ -530,13 +434,7 @@ router.patch(
 
     const allowedFields =
       entityType === "route"
-        ? [
-            "name",
-            "transport_type_id",
-            "variant_id",
-            "is_active",
-            "stops",
-          ]
+        ? ["name", "transport_type_id", "variant_id", "is_active", "stops"]
         : entityType === "stop"
           ? [
               "name",
@@ -556,42 +454,141 @@ router.patch(
             ];
 
     const payload = body ? filterPayload(body, allowedFields) : null;
-
     if (!entityType || id === null || !payload) {
       res.status(400).json({
         success: false,
-        message:
-          "A valid record id and update payload are required.",
+        message: "A valid record id and update payload are required.",
       });
       return;
     }
 
     try {
-      const result = await callManagementRpc(
-        res,
-        entityType,
-        "update",
-        id,
-        payload,
-      );
-
-      if (!res.headersSent) {
-        res.json({
-          success: true,
-          result,
-        });
-      }
+      const result = await callManagementRpc(res, entityType, "update", id, payload);
+      if (!res.headersSent) res.json({ success: true, result });
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to update the Route Management record.",
-      );
+      sendError(res, error, "Unable to update the Route Management record.");
     }
   },
 );
 
+// ============================================================
+// STRUCTURALLY GROUPED ROUTE CHANGE PROPOSAL MODERATION
+// ============================================================
 
+router.post(
+  "/proposal-groups/:id/moderation",
+  async (req: Request, res: Response) => {
+    const groupId = parseId(req.params.id);
+    const body = getObjectBody(req.body);
+    const action = body?.action;
+    const moderationNote = body?.moderation_note;
+
+    if (
+      groupId === null ||
+      !isRouteChangeProposalAction(action) ||
+      Object.keys(body ?? {}).some(
+        (key) => !["action", "moderation_note"].includes(key),
+      ) ||
+      (moderationNote !== undefined &&
+        (typeof moderationNote !== "string" || moderationNote.length > 500))
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid route-change proposal group ID and moderation action are required.",
+      });
+      return;
+    }
+
+    const accessToken = getAccessToken(res);
+    if (!accessToken) {
+      res.status(401).json({ success: false, message: "Authentication required." });
+      return;
+    }
+
+    try {
+      const { data, error } = await getSupabaseClientForAccessToken(
+        accessToken,
+      ).rpc("moderate_route_change_proposal_group", {
+        p_group_id: groupId,
+        p_action: action,
+        p_moderation_note:
+          typeof moderationNote === "string" ? moderationNote.trim() : "",
+      });
+
+      if (error) throw error;
+
+      // Structural group moderation applies the route at most once. It never
+      // approves/rejects member photographs; those remain individual decisions.
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, result: data });
+    } catch (error: unknown) {
+      sendError(res, error, "Unable to moderate the grouped route change proposal.");
+    }
+  },
+);
+
+// ============================================================
+// PHOTO-ONLY ROUTE CONTRIBUTION GROUP MODERATION
+// ============================================================
+
+router.post(
+  "/photo-only-proposal-groups/:id/moderation",
+  async (req: Request, res: Response) => {
+    const groupId = parseId(req.params.id);
+    const body = getObjectBody(req.body);
+    const action = body?.action;
+    const moderationNote = body?.moderation_note;
+
+    if (
+      groupId === null ||
+      !isRouteChangeProposalAction(action) ||
+      Object.keys(body ?? {}).some(
+        (key) => !["action", "moderation_note"].includes(key),
+      ) ||
+      (moderationNote !== undefined &&
+        (typeof moderationNote !== "string" || moderationNote.length > 500))
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid photo-only contribution group ID and moderation action are required.",
+      });
+      return;
+    }
+
+    const accessToken = getAccessToken(res);
+    if (!accessToken) {
+      res.status(401).json({ success: false, message: "Authentication required." });
+      return;
+    }
+
+    try {
+      const { data, error } = await getSupabaseClientForAccessToken(
+        accessToken,
+      ).rpc("moderate_route_photo_contribution_group", {
+        p_group_id: groupId,
+        p_action: action,
+        p_moderation_note:
+          typeof moderationNote === "string" ? moderationNote.trim() : "",
+      });
+
+      if (error) throw error;
+
+      // This RPC moderates only the photo-only parent proposal group. It does
+      // not call route application and does not moderate/publish map_images.
+      // The images remain independently reviewable in the persistent queue.
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, result: data });
+    } catch (error: unknown) {
+      sendError(
+        res,
+        error,
+        "Unable to moderate the photo-only route contribution group.",
+      );
+    }
+  },
+);
 
 // ============================================================
 // ADMIN-ONLY ROUTE REINSTATEMENT
@@ -603,35 +600,22 @@ router.post(
   async (req: Request, res: Response) => {
     const id = parseId(req.params.id);
     if (id === null) {
-      res.status(400).json({
-        success: false,
-        message: "A valid route ID is required.",
-      });
+      res.status(400).json({ success: false, message: "A valid route ID is required." });
       return;
     }
 
     const accessToken = getAccessToken(res);
     if (!accessToken) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required.",
-      });
+      res.status(401).json({ success: false, message: "Authentication required." });
       return;
     }
 
     try {
       const { data, error } = await getSupabaseClientForAccessToken(
         accessToken,
-      ).rpc("reinstate_archived_route", {
-        p_route_id: id,
-      });
-
+      ).rpc("reinstate_archived_route", { p_route_id: id });
       if (error) throw error;
-
-      res.json({
-        success: true,
-        result: data,
-      });
+      res.json({ success: true, result: data });
     } catch (error: unknown) {
       const errorRecord = getObjectBody(error);
       const code = errorRecord?.code;
@@ -643,7 +627,6 @@ router.post(
         });
         return;
       }
-
       if (code === "40001") {
         res.status(409).json({
           success: false,
@@ -652,7 +635,6 @@ router.post(
         });
         return;
       }
-
       if (code === "55000") {
         res.status(409).json({
           success: false,
@@ -663,20 +645,12 @@ router.post(
         });
         return;
       }
-
       if (code === "P0002") {
-        res.status(404).json({
-          success: false,
-          message: "The archived route could not be found.",
-        });
+        res.status(404).json({ success: false, message: "The archived route could not be found." });
         return;
       }
 
-      sendError(
-        res,
-        error,
-        "Unable to reinstate the archived route.",
-      );
+      sendError(res, error, "Unable to reinstate the archived route.");
     }
   },
 );
@@ -691,26 +665,17 @@ router.post(
   async (req: Request, res: Response) => {
     const entityType = parseEntityType(req.params.entityType);
     const id = parseId(req.params.id);
-
-    if (
-      (entityType !== "stop" && entityType !== "terminal") ||
-      id === null
-    ) {
+    if ((entityType !== "stop" && entityType !== "terminal") || id === null) {
       res.status(400).json({
         success: false,
-        message:
-          "A valid standalone stop or terminal ID is required.",
+        message: "A valid standalone stop or terminal ID is required.",
       });
       return;
     }
 
     const accessToken = getAccessToken(res);
-
     if (!accessToken) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required.",
-      });
+      res.status(401).json({ success: false, message: "Authentication required." });
       return;
     }
 
@@ -721,13 +686,8 @@ router.post(
         p_entity_type: entityType,
         p_entity_id: id,
       });
-
       if (error) throw error;
-
-      res.json({
-        success: true,
-        result: data,
-      });
+      res.json({ success: true, result: data });
     } catch (error: unknown) {
       const errorRecord = getObjectBody(error);
       const code = errorRecord?.code;
@@ -735,12 +695,10 @@ router.post(
       if (code === "42501") {
         res.status(403).json({
           success: false,
-          message:
-            "Administrator access is required to reinstate a location.",
+          message: "Administrator access is required to reinstate a location.",
         });
         return;
       }
-
       if (code === "40001") {
         res.status(409).json({
           success: false,
@@ -749,42 +707,36 @@ router.post(
         });
         return;
       }
-
       if (code === "55000") {
         res.status(409).json({
           success: false,
           message:
-            "This location has no currently recoverable standalone archive operation. Refresh Route Management and review its archive history.",
+            typeof errorRecord?.message === "string"
+              ? errorRecord.message
+              : "This location has no currently recoverable standalone archive operation. Refresh Route Management and review its archive history.",
         });
         return;
       }
-
       if (code === "P0002") {
         res.status(404).json({
           success: false,
-          message:
-            "The archived stop or terminal could not be found.",
+          message: "The archived stop or terminal could not be found.",
         });
         return;
       }
-
       if (code === "22023") {
         res.status(400).json({
           success: false,
-          message:
-            "A valid standalone location type and ID are required.",
+          message: "A valid standalone location type and ID are required.",
         });
         return;
       }
 
-      sendError(
-        res,
-        error,
-        "Unable to reinstate the archived stop or terminal.",
-      );
+      sendError(res, error, "Unable to reinstate the archived stop or terminal.");
     }
   },
 );
+
 // ============================================================
 // ADMIN-ONLY RECONCILIATION OF AN ALREADY-RESTORED ROUTE
 // ============================================================
@@ -795,35 +747,22 @@ router.post(
   async (req: Request, res: Response) => {
     const id = parseId(req.params.id);
     if (id === null) {
-      res.status(400).json({
-        success: false,
-        message: "A valid route ID is required.",
-      });
+      res.status(400).json({ success: false, message: "A valid route ID is required." });
       return;
     }
 
     const accessToken = getAccessToken(res);
     if (!accessToken) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required.",
-      });
+      res.status(401).json({ success: false, message: "Authentication required." });
       return;
     }
 
     try {
       const { data, error } = await getSupabaseClientForAccessToken(
         accessToken,
-      ).rpc("reconcile_restored_route_archive", {
-        p_route_id: id,
-      });
-
+      ).rpc("reconcile_restored_route_archive", { p_route_id: id });
       if (error) throw error;
-
-      res.json({
-        success: true,
-        result: data,
-      });
+      res.json({ success: true, result: data });
     } catch (error: unknown) {
       const errorRecord = getObjectBody(error);
       const code = errorRecord?.code;
@@ -835,7 +774,6 @@ router.post(
         });
         return;
       }
-
       if (code === "40001") {
         res.status(409).json({
           success: false,
@@ -846,7 +784,6 @@ router.post(
         });
         return;
       }
-
       if (code === "55000") {
         res.status(409).json({
           success: false,
@@ -857,23 +794,19 @@ router.post(
         });
         return;
       }
-
       if (code === "P0002") {
-        res.status(404).json({
-          success: false,
-          message: "The route could not be found.",
-        });
+        res.status(404).json({ success: false, message: "The route could not be found." });
         return;
       }
 
-      sendError(
-        res,
-        error,
-        "Unable to finalize route archive recovery.",
-      );
+      sendError(res, error, "Unable to finalize route archive recovery.");
     }
   },
 );
+
+// ============================================================
+// ADMIN-ONLY ROUTE / STOP / TERMINAL ARCHIVING
+// ============================================================
 
 router.delete(
   "/records/:entityType/:id",
@@ -881,7 +814,6 @@ router.delete(
   async (req: Request, res: Response) => {
     const entityType = parseEntityType(req.params.entityType);
     const id = parseId(req.params.id);
-
     if (!entityType || id === null) {
       res.status(400).json({
         success: false,
@@ -891,25 +823,10 @@ router.delete(
     }
 
     try {
-      const result = await callManagementRpc(
-        res,
-        entityType,
-        "archive",
-        id,
-      );
-
-      if (!res.headersSent) {
-        res.json({
-          success: true,
-          result,
-        });
-      }
+      const result = await callManagementRpc(res, entityType, "archive", id);
+      if (!res.headersSent) res.json({ success: true, result });
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to archive the Route Management record.",
-      );
+      sendError(res, error, "Unable to archive the Route Management record.");
     }
   },
 );
@@ -943,29 +860,13 @@ router.post(
     }
 
     try {
-      const result = await callManagementRpc(
-        res,
-        "transport_type",
-        "create",
-        null,
-        {
-          name: name.trim(),
-          color,
-        },
-      );
-
-      if (!res.headersSent) {
-        res.status(201).json({
-          success: true,
-          result,
-        });
-      }
+      const result = await callManagementRpc(res, "transport_type", "create", null, {
+        name: name.trim(),
+        color,
+      });
+      if (!res.headersSent) res.status(201).json({ success: true, result });
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to create the Transport Type.",
-      );
+      sendError(res, error, "Unable to create the Transport Type.");
     }
   },
 );
@@ -991,36 +892,19 @@ router.patch(
     ) {
       res.status(400).json({
         success: false,
-        message:
-          "A valid Transport Type id, name, and color are required.",
+        message: "A valid Transport Type id, name, and color are required.",
       });
       return;
     }
 
     try {
-      const result = await callManagementRpc(
-        res,
-        "transport_type",
-        "update",
-        id,
-        {
-          name: name.trim(),
-          color,
-        },
-      );
-
-      if (!res.headersSent) {
-        res.json({
-          success: true,
-          result,
-        });
-      }
+      const result = await callManagementRpc(res, "transport_type", "update", id, {
+        name: name.trim(),
+        color,
+      });
+      if (!res.headersSent) res.json({ success: true, result });
     } catch (error: unknown) {
-      sendError(
-        res,
-        error,
-        "Unable to update the Transport Type.",
-      );
+      sendError(res, error, "Unable to update the Transport Type.");
     }
   },
 );

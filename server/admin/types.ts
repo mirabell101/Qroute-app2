@@ -203,7 +203,25 @@ export interface AdminRouteChangeProposalRecord {
   applied_at: string | null;
   created_at: string;
   updated_at: string;
+  proposal_group?: AdminRouteChangeProposalGroupSummary | null;
   route_change_proposal_points: AdminRouteChangeProposalPointRecord[];
+}
+
+export interface AdminRouteChangeProposalGroupMemberSummary {
+  proposal_id: number;
+  contributor_display_name: string;
+  contributor_remarks: string | null;
+  created_at: string;
+}
+
+export interface AdminRouteChangeProposalGroupSummary {
+  id: number;
+  route_id: number;
+  application_proposal_id: number;
+  latest_proposal_id: number;
+  status: "pending";
+  member_count: number;
+  members: AdminRouteChangeProposalGroupMemberSummary[];
 }
 
 export interface AdminRouteChangeProposalModerationResult {

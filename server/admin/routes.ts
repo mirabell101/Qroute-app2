@@ -19,7 +19,9 @@ import type {
   AdminRouteRecord,
   AdminTransitPointRecord,
   AdminTransportTypeRecord,
+  AdminRouteChangeProposalGroupSummary,
 } from "./types.ts";
+
 /**
  * Derive nested route-stop types from the existing route contract.
  * These are helper types, not independent database record types.
@@ -32,7 +34,7 @@ type AdminRoutePointRecord =
 
 type AdminTransitModerationStatus =
   NonNullable<AdminRoutePointRecord["moderation_status"]>;
-  
+
 const proposalTypes = [
   "insert_point",
   "extend_route",
@@ -636,9 +638,10 @@ function parsePendingRouteChangeProposal(
     ),
     moderated_at: requireNullableString(value.moderated_at, "Proposal moderated_at"),
     applied_at: requireNullableString(value.applied_at, "Proposal applied_at"),
-    created_at: requireString(value.created_at, "Proposal created_at"),
-    updated_at: requireString(value.updated_at, "Proposal updated_at"),
+    created_at: requireTimestamp(value.created_at, "Proposal created_at"),
+    updated_at: requireTimestamp(value.updated_at, "Proposal updated_at"),
     route_change_proposal_points: points,
+    proposal_group: null,
   };
 
   if (proposal.id < 1 || proposal.route_id < 1) {
@@ -790,6 +793,138 @@ async function getPendingRouteChangeProposals(
   return rawRows.map((row: unknown) => parsePendingRouteChangeProposal(row));
 }
 
+interface PendingProposalGroupRow {
+  id: number;
+  route_id: number;
+  application_proposal_id: number;
+  latest_proposal_id: number;
+  status: "pending";
+}
+
+interface ProposalGroupMembershipRow {
+  group_id: number;
+  proposal_id: number;
+}
+
+interface ApprovedProposalGroupPointRow {
+  submitted_stop_id: number | null;
+  submitted_terminal_id: number | null;
+  canonical_stop_id: number | null;
+  canonical_terminal_id: number | null;
+}
+
+function parsePendingProposalGroupRow(value: unknown): PendingProposalGroupRow {
+  if (!isPlainRecord(value) || value.status !== "pending") {
+    throw new Error("Route Management returned an invalid proposal group.");
+  }
+
+  const row: PendingProposalGroupRow = {
+    id: requireSafeInteger(value.id, "Proposal group id"),
+    route_id: requireSafeInteger(value.route_id, "Proposal group route_id"),
+    application_proposal_id: requireSafeInteger(
+      value.application_proposal_id,
+      "Proposal group application_proposal_id",
+    ),
+    latest_proposal_id: requireSafeInteger(
+      value.latest_proposal_id,
+      "Proposal group latest_proposal_id",
+    ),
+    status: "pending",
+  };
+
+  if (
+    row.id < 1 ||
+    row.route_id < 1 ||
+    row.application_proposal_id < 1 ||
+    row.latest_proposal_id < 1
+  ) {
+    throw new Error("Route Management returned a proposal group with invalid identifiers.");
+  }
+
+  return row;
+}
+
+function parseProposalGroupMembership(value: unknown): ProposalGroupMembershipRow {
+  if (!isPlainRecord(value)) {
+    throw new Error("Route Management returned an invalid proposal-group membership.");
+  }
+
+  const row: ProposalGroupMembershipRow = {
+    group_id: requireSafeInteger(value.group_id, "Proposal-group membership group_id"),
+    proposal_id: requireSafeInteger(value.proposal_id, "Proposal-group membership proposal_id"),
+  };
+
+  if (row.group_id < 1 || row.proposal_id < 1) {
+    throw new Error("Route Management returned a proposal-group membership with invalid identifiers.");
+  }
+
+  return row;
+}
+
+function parseApprovedProposalGroupPoint(
+  value: unknown,
+): ApprovedProposalGroupPointRow {
+  if (!isPlainRecord(value)) {
+    throw new Error("Route Management returned an invalid canonical proposal-group location.");
+  }
+
+  const row: ApprovedProposalGroupPointRow = {
+    submitted_stop_id: requireNullableSafeInteger(
+      value.submitted_stop_id,
+      "Proposal-group point submitted_stop_id",
+    ),
+    submitted_terminal_id: requireNullableSafeInteger(
+      value.submitted_terminal_id,
+      "Proposal-group point submitted_terminal_id",
+    ),
+    canonical_stop_id: requireNullableSafeInteger(
+      value.canonical_stop_id,
+      "Proposal-group point canonical_stop_id",
+    ),
+    canonical_terminal_id: requireNullableSafeInteger(
+      value.canonical_terminal_id,
+      "Proposal-group point canonical_terminal_id",
+    ),
+  };
+
+  for (const [field, id] of Object.entries(row)) {
+    if (id !== null && id < 1) {
+      throw new Error(`Proposal-group point ${field} must be a positive identifier or null.`);
+    }
+  }
+
+  const hasExactlyOneSubmittedLocation =
+    (row.submitted_stop_id === null) !==
+    (row.submitted_terminal_id === null);
+  const hasExactlyOneCanonicalLocation =
+    (row.canonical_stop_id === null) !==
+    (row.canonical_terminal_id === null);
+
+  if (!hasExactlyOneSubmittedLocation || !hasExactlyOneCanonicalLocation) {
+    throw new Error(
+      "Proposal-group point must contain exactly one submitted and one canonical location.",
+    );
+  }
+
+  if (
+    (row.submitted_stop_id !== null) !==
+    (row.canonical_stop_id !== null)
+  ) {
+    throw new Error(
+      "Proposal-group point submitted and canonical location types do not match.",
+    );
+  }
+
+  return row;
+}
+
+/**
+ * Retrieves the complete Route Management data set.
+ *
+ * Pending proposal-owned locations and duplicate, non-canonical rows retained
+ * after grouped approval are excluded from standalone lists. The approved
+ * canonical group location remains a normal managed record.
+ */
 export async function getAdminRouteManagementData(
   client: SupabaseClient,
 ): Promise<AdminRouteManagementData> {
@@ -799,6 +934,8 @@ export async function getAdminRouteManagementData(
     terminalsResult,
     typesResult,
     routeChangeProposals,
+    groupsResult,
+    approvedGroupsResult,
   ] = await Promise.all([
     getAdminRoutes(client),
 
@@ -822,67 +959,249 @@ export async function getAdminRouteManagementData(
       .order("created_at", { ascending: false }),
 
     getPendingRouteChangeProposals(client),
+
+    client
+      .from("route_change_proposal_groups")
+      .select("id, route_id, application_proposal_id, latest_proposal_id, status")
+      .eq("status", "pending")
+      .order("created_at", { ascending: true }),
+
+    // Approved groups are loaded separately so only duplicate, non-canonical
+    // generated rows are excluded from standalone location management.
+    client
+      .from("route_change_proposal_groups")
+      .select("id")
+      .eq("status", "approved"),
   ]);
 
   if (stopsResult.error) throw stopsResult.error;
   if (terminalsResult.error) throw terminalsResult.error;
   if (typesResult.error) throw typesResult.error;
-
-  const rawStops: unknown = stopsResult.data;
-  const rawTerminals: unknown = terminalsResult.data;
-  const rawTransportTypes: unknown = typesResult.data;
+  if (groupsResult.error) throw groupsResult.error;
+  if (approvedGroupsResult.error) throw approvedGroupsResult.error;
 
   if (
-    !Array.isArray(rawStops) ||
-    !Array.isArray(rawTerminals) ||
-    !Array.isArray(rawTransportTypes)
+    !Array.isArray(stopsResult.data) ||
+    !Array.isArray(terminalsResult.data) ||
+    !Array.isArray(typesResult.data) ||
+    !Array.isArray(groupsResult.data) ||
+    !Array.isArray(approvedGroupsResult.data)
   ) {
     throw new Error("Route Management returned incomplete database results.");
   }
 
-  const stops = rawStops.map((row: unknown) =>
+  const stops = (stopsResult.data as unknown[]).map((row) =>
     parseAdminTransitPoint(row, "Stop"),
   );
 
-  const terminals = rawTerminals.map((row: unknown) =>
+  const terminals = (terminalsResult.data as unknown[]).map((row) =>
     parseAdminTransitPoint(row, "Terminal"),
   );
 
-  const transportTypes = rawTransportTypes.map((row: unknown) =>
+  const transportTypes = (typesResult.data as unknown[]).map((row) =>
     parseTransportTypeRecord(row),
   );
 
-  // Proposal-owned new locations must be moderated through their proposal,
-  // not shown as independent stop/terminal contributions.
+  // ----------------------------------------------------------
+  // Attach full contributor summaries to pending structural groups.
+  // ----------------------------------------------------------
+
+  const pendingGroups = (groupsResult.data as unknown[]).map(
+    parsePendingProposalGroupRow,
+  );
+
+  const pendingGroupIds = pendingGroups.map((group) => group.id);
+  let groupMemberRows: ProposalGroupMembershipRow[] = [];
+
+  if (pendingGroupIds.length > 0) {
+    const { data, error } = await client
+      .from("route_change_proposal_group_members")
+      .select("group_id, proposal_id")
+      .in("group_id", pendingGroupIds);
+
+    if (error) throw error;
+    if (!Array.isArray(data)) {
+      throw new Error("Route Management returned incomplete proposal-group membership.");
+    }
+
+    groupMemberRows = (data as unknown[]).map(parseProposalGroupMembership);
+  }
+
+  const proposalById = new Map(
+    routeChangeProposals.map((proposal) => [proposal.id, proposal]),
+  );
+
+  const groupById = new Map<number, AdminRouteChangeProposalGroupSummary>();
+  const groupByProposalId = new Map<number, AdminRouteChangeProposalGroupSummary>();
+
+  for (const group of pendingGroups) {
+    if (groupById.has(group.id)) {
+      throw new Error("Route Management returned a duplicate proposal group.");
+    }
+
+    groupById.set(group.id, {
+      id: group.id,
+      route_id: group.route_id,
+      application_proposal_id: group.application_proposal_id,
+      latest_proposal_id: group.latest_proposal_id,
+      status: "pending",
+      member_count: 0,
+      members: [],
+    });
+  }
+
+  const seenMembershipKeys = new Set<string>();
+
+  for (const membership of groupMemberRows) {
+    const membershipKey = `${membership.group_id}:${membership.proposal_id}`;
+    if (seenMembershipKeys.has(membershipKey)) {
+      throw new Error("Route Management returned duplicate proposal-group membership.");
+    }
+    seenMembershipKeys.add(membershipKey);
+
+    const group = groupById.get(membership.group_id);
+    const proposal = proposalById.get(membership.proposal_id);
+
+    if (!group || !proposal || proposal.route_id !== group.route_id) {
+      throw new Error("Route Management returned inconsistent proposal-group membership.");
+    }
+
+    const existingGroup = groupByProposalId.get(proposal.id);
+    if (existingGroup && existingGroup.id !== group.id) {
+      throw new Error("A route-change proposal belongs to more than one pending group.");
+    }
+
+    group.members.push({
+      proposal_id: proposal.id,
+      contributor_display_name: proposal.contributor_display_name,
+      contributor_remarks: proposal.contributor_remarks,
+      created_at: proposal.created_at,
+    });
+
+    groupByProposalId.set(proposal.id, group);
+  }
+
+  for (const group of groupById.values()) {
+    group.members.sort((left, right) => {
+      const timeDifference =
+        Date.parse(left.created_at) - Date.parse(right.created_at);
+      return timeDifference || left.proposal_id - right.proposal_id;
+    });
+
+    group.member_count = group.members.length;
+
+    if (group.member_count === 0) {
+      throw new Error("Route Management returned a proposal group without members.");
+    }
+
+    // Phase 1 creates a placeholder group row for every structural proposal.
+    // A single-member placeholder remains on the existing individual review
+    // path until a different contributor submits a matching proposal.
+    if (group.member_count === 1) {
+      for (const member of group.members) {
+        if (groupByProposalId.get(member.proposal_id)?.id === group.id) {
+          groupByProposalId.delete(member.proposal_id);
+        }
+      }
+
+      groupById.delete(group.id);
+      continue;
+    }
+
+    if (
+      !group.members.some(
+        (member) => member.proposal_id === group.application_proposal_id,
+      ) ||
+      !group.members.some(
+        (member) => member.proposal_id === group.latest_proposal_id,
+      )
+    ) {
+      throw new Error("Route Management returned an incomplete structural proposal group.");
+    }
+  }
+
+  const enrichedRouteChangeProposals = routeChangeProposals.map((proposal) => ({
+    ...proposal,
+    proposal_group: groupByProposalId.get(proposal.id) ?? null,
+  }));
+
+  // ----------------------------------------------------------
+  // Collect every pending proposal-owned new location ID.
+  // ----------------------------------------------------------
+
   const proposalOwnedStopIds = new Set<number>();
   const proposalOwnedTerminalIds = new Set<number>();
 
+  // Pending proposal-owned locations stay out of standalone moderation.
+  // Their review belongs to the individual or grouped proposal.
   for (const proposal of routeChangeProposals) {
     for (const point of proposal.route_change_proposal_points) {
       if (!point.is_new_point) continue;
-
       if (point.stop_id !== null) proposalOwnedStopIds.add(point.stop_id);
+      if (point.terminal_id !== null) proposalOwnedTerminalIds.add(point.terminal_id);
+    }
+  }
 
-      if (point.terminal_id !== null) {
-        proposalOwnedTerminalIds.add(point.terminal_id);
+  // ----------------------------------------------------------
+  // Exclude approved-group duplicate rows but retain each canonical row.
+  // ----------------------------------------------------------
+
+  const approvedGroupIds = (approvedGroupsResult.data as unknown[]).map((value) => {
+    if (!isPlainRecord(value)) {
+      throw new Error("Route Management returned an invalid approved proposal group.");
+    }
+
+    const id = requireSafeInteger(value.id, "Approved proposal group id");
+    if (id < 1) {
+      throw new Error("Route Management returned an approved group with an invalid identifier.");
+    }
+
+    return id;
+  });
+
+  if (approvedGroupIds.length > 0) {
+    const { data, error } = await client
+      .from("route_change_proposal_group_points")
+      .select(
+        "submitted_stop_id, submitted_terminal_id, canonical_stop_id, canonical_terminal_id",
+      )
+      .in("group_id", approvedGroupIds);
+
+    if (error) throw error;
+    if (!Array.isArray(data)) {
+      throw new Error("Route Management returned incomplete canonical proposal-group locations.");
+    }
+
+    const approvedGroupPoints = (data as unknown[]).map(
+      parseApprovedProposalGroupPoint,
+    );
+
+    for (const point of approvedGroupPoints) {
+      if (
+        point.submitted_stop_id !== null &&
+        point.submitted_stop_id !== point.canonical_stop_id
+      ) {
+        proposalOwnedStopIds.add(point.submitted_stop_id);
+      }
+
+      if (
+        point.submitted_terminal_id !== null &&
+        point.submitted_terminal_id !== point.canonical_terminal_id
+      ) {
+        proposalOwnedTerminalIds.add(point.submitted_terminal_id);
       }
     }
   }
 
+  // Keep pending proposal-owned rows and approved-group duplicates out of
+  // standalone management. The approved canonical location itself remains
+  // available through the normal stop/terminal management list.
   const standaloneStops = stops.filter(
-    (stop) =>
-      !(
-        stop.moderation_status === "pending" &&
-        proposalOwnedStopIds.has(stop.id)
-      ),
+    (stop) => !proposalOwnedStopIds.has(stop.id),
   );
 
   const standaloneTerminals = terminals.filter(
-    (terminal) =>
-      !(
-        terminal.moderation_status === "pending" &&
-        proposalOwnedTerminalIds.has(terminal.id)
-      ),
+    (terminal) => !proposalOwnedTerminalIds.has(terminal.id),
   );
 
   return {
@@ -890,7 +1209,7 @@ export async function getAdminRouteManagementData(
     stops: standaloneStops,
     terminals: standaloneTerminals,
     transportTypes,
-    routeChangeProposals,
+    routeChangeProposals: enrichedRouteChangeProposals,
   };
 }
 

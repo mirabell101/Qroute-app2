@@ -83,7 +83,9 @@ export interface AdminRouteStop {
 export interface AdminRouteRecord {
 
   id: number;
-  created_at: string;
+
+  created_at?: string;
+
   name: string;
 
   transport_type_id: number;
@@ -127,7 +129,9 @@ export interface AdminRouteRecord {
 export interface AdminTransitPointRecord {
 
   id: number;
-  created_at: string;
+
+  created_at?: string;
+
   name: string;
 
   description?: string | null;
@@ -165,7 +169,9 @@ export interface AdminTransitPointRecord {
 export interface AdminTransportTypeRecord {
 
   id: number;
-  created_at: string;
+
+  created_at?: string;
+
   name: string;
 
   color: string;
@@ -274,6 +280,36 @@ export interface AdminRouteChangeProposalPointRecord {
 
 }
 
+export interface AdminRouteChangeProposalGroupMemberSummary {
+
+  proposal_id: number;
+
+  contributor_display_name: string;
+
+  contributor_remarks: string | null;
+
+  created_at: string;
+
+}
+
+export interface AdminRouteChangeProposalGroupSummary {
+
+  id: number;
+
+  route_id: number;
+
+  application_proposal_id: number;
+
+  latest_proposal_id: number;
+
+  status: "pending";
+
+  member_count: number;
+
+  members: AdminRouteChangeProposalGroupMemberSummary[];
+
+}
+
 export interface AdminRouteChangeProposalRecord {
 
   id: number;
@@ -310,6 +346,9 @@ export interface AdminRouteChangeProposalRecord {
 
   route_change_proposal_points: AdminRouteChangeProposalPointRecord[];
 
+  /** Structural group metadata; null for ungrouped/photo-only proposals. */
+  proposal_group?: AdminRouteChangeProposalGroupSummary | null;
+
 }
 
 export interface AdminRouteChangeProposalModerationResult {
@@ -327,6 +366,30 @@ export interface AdminRouteChangeProposalModerationResult {
   appliedAt: string | null;
 
   synchronization: Record<string, unknown> | null;
+
+}
+
+export interface AdminRouteChangeProposalGroupModerationResult {
+
+  groupId: number;
+
+  routeId: number;
+
+  status: "approved" | "rejected" | "conflicted";
+
+  moderationNote: string | null;
+
+  applicationProposalId: number;
+
+  latestProposalId: number;
+
+  proposalIds: number[];
+
+  memberCount: number;
+
+  appliedAt: string | null;
+
+  moderatedAt: string;
 
 }
 
@@ -370,6 +433,73 @@ export interface AdminMapImage {
 
   imageUrl: string | null;
 
+}
+
+// -----------------------------------------------------------------------------
+// Route-Change Proposal Photo Queue
+// -----------------------------------------------------------------------------
+
+export type AdminRouteChangePhotoParentStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "conflicted"
+  | "withdrawn"
+  | "unknown";
+
+export type AdminRouteChangePhotoGroupStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "conflicted"
+  | "withdrawn"
+  | "unknown";
+
+export interface AdminRouteChangeProposalPhotoQueueItem {
+  image: AdminMapImage;
+
+  proposal: {
+    id: number;
+    routeId: number;
+    contributorId: string | null;
+    contributorDisplayName: string;
+    contributorRemarks: string | null;
+    proposalType: string;
+    proposedName: string | null;
+    status: AdminRouteChangePhotoParentStatus;
+    moderationNote: string | null;
+    createdAt: string;
+    appliedAt: string | null;
+  };
+
+  route: {
+    id: number;
+    name: string;
+    isActive: boolean;
+    isApproved: boolean;
+    isBanned: boolean;
+    isDeleted: boolean;
+    moderationStatus: string | null;
+  };
+
+  group: {
+    id: number;
+    status: AdminRouteChangePhotoGroupStatus;
+    applicationProposalId: number | null;
+    latestProposalId: number | null;
+    memberCount: number;
+    memberStatus: AdminRouteChangePhotoParentStatus;
+  } | null;
+
+  target: {
+    locationType: AdminMapImageLocationType | null;
+    locationId: number | null;
+    locationName: string | null;
+    proposedStopOrder: number;
+  };
+
+  canApprove: boolean;
+  approvalBlockReason: string | null;
 }
 
 export type AdminUserRole = "registered_user" | "admin";
@@ -517,8 +647,7 @@ export interface AdminReportRecord {
   status: "Pending" | "Reviewed" | "Dismissed";
 
   description: string;
-  reportedUserProfilePhotoUrl: string | null;
-  reportedUserGoogleProfilePhotoUrl: string | null;
+
 }
 
 export interface AdminNotificationRecord {

@@ -6,6 +6,7 @@ import {
   reinstateStandaloneLocation,
   moderateAdminMapImage,
   moderateRouteChangeProposal,
+  moderateRouteChangeProposalGroup,
   moderateRouteManagementRecord,
   type AdminMapImage,
   type AdminRouteChangeProposalRecord,
@@ -15,6 +16,7 @@ import {
 import type { ManagementRow } from "../types";
 
 type UserRole = "admin" | "moderator" | null;
+type ProposalDecisionStatus = "approved" | "rejected" | "conflicted" | null;
 
 interface UseRouteManagementActionsOptions {
   userId: string | null;
@@ -26,7 +28,10 @@ interface UseRouteManagementActionsOptions {
   setErrorMessage: Dispatch<SetStateAction<string | null>>;
   setReviewImagesError: Dispatch<SetStateAction<string | null>>;
   setSelectedRow: Dispatch<SetStateAction<ManagementRow | null>>;
-  setSelectedProposal: Dispatch<SetStateAction<AdminRouteChangeProposalRecord | null>>;
+  setSelectedProposal: Dispatch<
+    SetStateAction<AdminRouteChangeProposalRecord | null>
+  >;
+  setProposalDecisionStatus: Dispatch<SetStateAction<ProposalDecisionStatus>>;
   setImageRefreshVersion: Dispatch<SetStateAction<number>>;
   refreshData: () => void;
 }
@@ -42,6 +47,7 @@ export function useRouteManagementActions({
   setReviewImagesError,
   setSelectedRow,
   setSelectedProposal,
+  setProposalDecisionStatus,
   setImageRefreshVersion,
   refreshData,
 }: UseRouteManagementActionsOptions) {
@@ -54,13 +60,18 @@ export function useRouteManagementActions({
     let moderationNote: string | undefined;
     if (action === "reject") {
       const enteredNote = window.prompt(
-        "Optional photo rejection note (500 characters maximum):",
+        "Enter the reason this photograph was not approved (required, 500 characters maximum):",
         "",
       );
       if (enteredNote === null) return;
-      moderationNote = enteredNote;
+
+      moderationNote = enteredNote.trim();
+      if (!moderationNote) {
+        setReviewImagesError("A reason is required when rejecting a photograph.");
+        return;
+      }
       if (moderationNote.length > 500) {
-        setReviewImagesError("Photo moderation notes must be 500 characters or fewer.");
+        setReviewImagesError("Photo rejection reasons must be 500 characters or fewer.");
         return;
       }
     }
@@ -132,25 +143,57 @@ export function useRouteManagementActions({
   ) => {
     if (!userId || !role || isMutating || proposal.status !== "pending") return;
 
-    if (action === "approve" && proposal.route_change_proposal_points.length < 2) {
+    const proposalGroup =
+      proposal.proposal_group && proposal.proposal_group.member_count > 1
+        ? proposal.proposal_group
+        : null;
+    const applicationProposal = proposalGroup
+      ? data.routeChangeProposals.find(
+          (member) => member.id === proposalGroup.application_proposal_id,
+        ) ?? proposal
+      : proposal;
+
+    if (
+      action === "approve" &&
+      applicationProposal.route_change_proposal_points.length < 2
+    ) {
       window.alert("This proposal does not contain enough route points to approve.");
-      return;
-    }
-    if (action === "approve" && !data.routes.some((route) => route.id === proposal.route_id)) {
-      window.alert("The target route could not be loaded. The proposal cannot be approved from this page.");
       return;
     }
     if (
       action === "approve" &&
-      !window.confirm(
-        `Approve this route change proposal?\n\nThe existing route (ID ${proposal.route_id}) will be updated. Its route identity will remain the same.`,
-      )
+      !data.routes.some((route) => route.id === applicationProposal.route_id)
     ) {
+      window.alert("The target route could not be loaded. The proposal cannot be approved from this page.");
       return;
     }
 
+    if (action === "approve") {
+      const confirmation = proposalGroup
+        ? [
+            `Approve grouped route-change proposal #${proposalGroup.id}?`,
+            "",
+            `This group contains ${proposalGroup.member_count} structurally matching contributor submissions:`,
+            ...proposalGroup.members.map(
+              (member) =>
+                `• Proposal #${member.proposal_id} — ${member.contributor_display_name}`,
+            ),
+            "",
+            `The shared route change from application candidate #${proposalGroup.application_proposal_id} will be applied once to existing route #${proposalGroup.route_id}.`,
+            "All member proposals will receive the same moderation decision. Their original records, remarks, timestamps, and photographs remain separate.",
+          ].join("\n")
+        : `Approve this route change proposal?\n\nThe existing route (ID ${proposal.route_id}) will be updated. Its route identity will remain the same.`;
+
+      if (!window.confirm(confirmation)) return;
+    }
+
     const moderationNote = action === "reject"
-      ? window.prompt("Optional rejection note (500 characters maximum):", "") ?? null
+      ? window.prompt(
+          proposalGroup
+            ? `Optional rejection note for all ${proposalGroup.member_count} grouped submissions (500 characters maximum):`
+            : "Optional rejection note (500 characters maximum):",
+          "",
+        ) ?? null
       : undefined;
     if (moderationNote === null) return;
     if (moderationNote !== undefined && moderationNote.length > 500) {
@@ -161,28 +204,59 @@ export function useRouteManagementActions({
     setIsMutating(true);
     setErrorMessage(null);
     try {
-      const result = await moderateRouteChangeProposal(
-        userId,
-        proposal.id,
-        action,
-        moderationNote,
-      );
+      const result = proposalGroup
+        ? await moderateRouteChangeProposalGroup(
+            userId,
+            proposalGroup.id,
+            action,
+            moderationNote,
+          )
+        : await moderateRouteChangeProposal(
+            userId,
+            proposal.id,
+            action,
+            moderationNote,
+          );
+
       if (result.status === "conflicted") {
         window.alert(
-          "This proposal could not be applied because the route or one of its underlying records changed after the proposal was submitted.\n\nNo route changes were applied. The proposal has been marked as conflicted.",
+          proposalGroup
+            ? `Grouped route change #${proposalGroup.id} could not be applied because the route or one of its underlying records changed after the submissions were made.\n\nNo route changes were applied. The group has been marked as conflicted.`
+            : "This proposal could not be applied because the route or one of its underlying records changed after the proposal was submitted.\n\nNo route changes were applied. The proposal has been marked as conflicted.",
         );
       } else if (result.status === "approved") {
-        window.alert("The route change proposal was approved and applied successfully.");
+        window.alert(
+          proposalGroup
+            ? `The grouped route change was approved and applied once. All ${proposalGroup.member_count} contributor submissions share this decision. Their photographs remain separately pending individual review.`
+            : "The route change proposal was approved and applied successfully.",
+        );
       } else if (result.status === "rejected") {
-        window.alert("The route change proposal was rejected.");
+        window.alert(
+          proposalGroup
+            ? `The grouped route change was rejected. All ${proposalGroup.member_count} contributor submissions share this decision. Their photographs remain separately reviewable.`
+            : "The route change proposal was rejected.",
+        );
       }
-      setSelectedProposal(null);
+
+      // Keep the review dialog open. The decision state belongs to the page,
+      // while the photograph queue continues to review the retained proposal IDs.
+      // Updating the selected record also prevents a second decision on this proposal.
+      setSelectedProposal((current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          status: result.status,
+        };
+      });
+      setProposalDecisionStatus(result.status);
       refreshData();
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : "Unable to moderate the route change proposal.",
+          : proposalGroup
+            ? "Unable to moderate the grouped route-change proposal."
+            : "Unable to moderate the route change proposal.",
       );
     } finally {
       setIsMutating(false);

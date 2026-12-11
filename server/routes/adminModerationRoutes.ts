@@ -32,6 +32,7 @@ import {
 import {
   getAdminMapImagesForLocation,
   getAdminMapImagesForProposal,
+  getAdminRouteChangeProposalPhotoQueue,
 } from "../adminMapImages.ts";
 
 import {
@@ -481,6 +482,33 @@ function sendCommunityReportReviewError(
  *
  * Deleted images are omitted from this review response.
  */
+router.get(
+  "/map-images/proposal-queue",
+  async (_req: Request, res: Response) => {
+    const context = getVerifiedAdminContext(res);
+    if (!context) return;
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const images = await getAdminRouteChangeProposalPhotoQueue(
+        getSupabaseClientForAccessToken(context.accessToken),
+      );
+
+      res.json({
+        success: true,
+        images,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to load pending route-change photographs.",
+      );
+    }
+  },
+);
+
 router.get(
   "/map-images/locations/:entityType/:id",
   async (req: Request, res: Response) => {

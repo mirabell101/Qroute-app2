@@ -531,14 +531,11 @@ export default function Contribution({
         return point.kind === "stop" && point.stopType === "train_station";
       }
 
-      // A route may consist entirely of road stops. A catalog terminal may
-      // be selected as the first point; the final point can be converted to
-      // a terminal from the sequence editor.
-      if (routePoints.length === 0 && point.kind === "terminal") {
-        return true;
-      }
-
-      return point.kind === "stop" && point.stopType === "road_stop";
+      // Distance-based routes may contain terminals at any sequence position.
+      return (
+        point.kind === "terminal" ||
+        (point.kind === "stop" && point.stopType === "road_stop")
+      );
     });
   }, [
     formAction,
@@ -546,7 +543,6 @@ export default function Contribution({
     selectedVariant,
     existingPoints,
     usedKeys,
-    routePoints.length,
   ]);
 
   const lastPoint = routePoints[routePoints.length - 1];
@@ -1039,17 +1035,15 @@ export default function Contribution({
                 existing: true,
                 editable: true,
                 draftIndex: index,
-                canMove: point.kind === "stop",
+                canMove: true,
                 canConvertToStop:
                   point.kind === "terminal" &&
                   selectedExistingRouteVariant?.fare_model === "distance",
                 canConvertToTerminal:
                   point.kind === "stop" &&
+
                   point.stopType === "road_stop" &&
-                  (
-                    index === 0 ||
-                    index === routeChangePlacement.points.length - 1
-                  ) &&
+
                   selectedExistingRouteVariant?.fare_model === "distance",
                 canRemove: true,
                 canUpload: true,
@@ -1076,17 +1070,15 @@ export default function Contribution({
               existing: isExisting,
               editable: true,
               draftIndex: index,
-              canMove: point.kind === "stop",
+              canMove: true,
               canConvertToStop:
                 point.kind === "terminal" &&
                 selectedExistingRouteVariant?.fare_model === "distance",
               canConvertToTerminal:
                 point.kind === "stop" &&
+
                 point.stopType === "road_stop" &&
-                (
-                  index === 0 ||
-                  index === routeChangePlacement.points.length - 1
-                ) &&
+
                 selectedExistingRouteVariant?.fare_model === "distance",
               canRemove: true,
               canUpload: true,
@@ -1159,20 +1151,15 @@ export default function Contribution({
             existing: true,
             editable: true,
             draftIndex: index,
-            canMove: point.kind === "stop",
+            canMove: true,
             canConvertToStop:
               point.kind === "terminal" &&
               selectedExistingRouteVariant?.fare_model === "distance",
             canConvertToTerminal:
               point.kind === "stop" &&
+
               point.stopType === "road_stop" &&
-              (
-                index === 0 ||
-                (
-                  index === fallbackBasePoints.length - 1 &&
-                  routePoints.length === 0
-                )
-              ) &&
+
               selectedExistingRouteVariant?.fare_model === "distance",
             canRemove: true,
             canUpload: true,
@@ -1195,18 +1182,15 @@ export default function Contribution({
           existing: isExisting,
           editable: true,
           draftIndex: draftIndex >= 0 ? draftIndex : null,
-          canMove: point.kind === "stop",
+          canMove: true,
           canConvertToStop:
             point.kind === "terminal" &&
             selectedExistingRouteVariant?.fare_model === "distance",
           canConvertToTerminal:
             point.kind === "stop" &&
+
             point.stopType === "road_stop" &&
-            (
-              draftIndex === 0 ||
-              draftIndex ===
-                fallbackBasePoints.length + routePoints.length - 1
-            ) &&
+
             selectedExistingRouteVariant?.fare_model === "distance",
           canRemove: true,
           canUpload: true,
@@ -1231,21 +1215,17 @@ export default function Contribution({
       existing: point.existingId !== null,
       editable: point.existingId === null,
       draftIndex: index,
-      canMove: point.kind === "stop",
+      canMove: true,
       canConvertToStop:
         point.kind === "terminal" &&
-        (
-          index === 0 ||
-          index === routePoints.length - 1
-        ) &&
+
         selectedVariant?.fare_model === "distance",
+
       canConvertToTerminal:
         point.kind === "stop" &&
+
         point.stopType === "road_stop" &&
-        (
-          index === 0 ||
-          index === routePoints.length - 1
-        ) &&
+
         selectedVariant?.fare_model === "distance",
       canRemove: true,
       canUpload:
@@ -1947,19 +1927,11 @@ export default function Contribution({
         break;
       }
 
-      // Distance-based routes may begin and/or end with a terminal, but a
-      // terminal must never be inserted between road stops.
-      const terminalIsEndpoint =
-        point.kind === "terminal" &&
-        (next.length === 0 || keyIndex === keys.length - 1);
-
       const valid = isRail
         ? point.kind === "stop" &&
           point.stopType === "train_station"
-        : point.kind === "terminal"
-          ? terminalIsEndpoint
-          : point.kind === "stop" &&
-            point.stopType === "road_stop";
+        : point.kind === "terminal" ||
+          (point.kind === "stop" && point.stopType === "road_stop");
 
       if (!valid) continue;
 
@@ -2100,13 +2072,8 @@ export default function Contribution({
       const moving = currentEntries[index];
       const neighbor = currentEntries[target];
 
-      // Reorder stops only. Terminals remain fixed as route endpoints.
-      if (
-        !moving ||
-        !neighbor ||
-        moving.kind !== "stop" ||
-        neighbor.kind !== "stop"
-      ) {
+      // All compatible route locations can be reordered.
+      if (!moving || !neighbor) {
         return;
       }
 
@@ -2165,13 +2132,8 @@ export default function Contribution({
       const moving = currentEntries[fromIndex];
       const target = currentEntries[toIndex];
 
-      // Reordering is limited to stops. Terminals remain fixed at the route ends.
-      if (
-        !moving ||
-        !target ||
-        moving.kind !== "stop" ||
-        target.kind !== "stop"
-      ) {
+      // All compatible route locations can be reordered.
+      if (!moving || !target) {
         return;
       }
 
@@ -2285,17 +2247,6 @@ export default function Contribution({
 
     if (!sequenceEntry) return;
 
-    const isEndpoint =
-      sequenceIndex === 0 ||
-      sequenceIndex === activeRouteSequenceEntries.length - 1;
-
-    if (targetKind === "terminal" && !isEndpoint) {
-      setFormError(
-        "A terminal can only be placed at the beginning or end of a route. Convert an interior terminal to a stop instead."
-      );
-      return;
-    }
-
     if (isRouteChange) {
       if (selectedExistingRouteVariant?.fare_model !== "distance") {
         setFormError(
@@ -2320,7 +2271,7 @@ export default function Contribution({
         sourceStopType !== "road_stop"
       ) {
         setFormError(
-          "Only a road stop at a distance-based route endpoint can be converted into a terminal."
+          "Only a road stop on a distance-based route can be converted into a terminal."
         );
         return;
       }
@@ -2491,7 +2442,7 @@ export default function Contribution({
       selectedVariant?.fare_model !== "distance"
     ) {
       setFormError(
-        "Only distance-based route endpoints can be converted to terminals or stops."
+        "Only distance-based routes can convert road stops and terminals."
       );
       return;
     }
@@ -2942,14 +2893,6 @@ export default function Contribution({
       return "Distance-based routes can only use road locations.";
     }
 
-    if (
-      routePoints
-        .slice(1, -1)
-        .some((point) => point.kind === "terminal")
-    ) {
-      return "Terminals can only appear at the beginning or end of a route.";
-    }
-
     return null;
   };
 
@@ -3065,16 +3008,6 @@ export default function Contribution({
 
     if (name.trim().length > 180) {
       return "The route name cannot exceed 180 characters.";
-    }
-
-    const finalPoints = routeChangePlacement.points;
-
-    if (
-      finalPoints
-        .slice(1, -1)
-        .some((point) => point.kind === "terminal")
-    ) {
-      return "Terminals can only appear at the beginning or end of a route.";
     }
 
     const seen = new Set<string>();

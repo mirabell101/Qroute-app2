@@ -1,9 +1,14 @@
 import { requestAdmin } from "./request";
-import { isAdminMapImage, isPositiveInteger } from "./validation";
+import {
+  isAdminMapImage,
+  isAdminRouteChangeProposalPhotoQueueItem,
+  isPositiveInteger,
+} from "./validation";
 import type {
   AdminMapImage,
   AdminMapImageLocationType,
   AdminMapImageModerationAction,
+  AdminRouteChangeProposalPhotoQueueItem,
 } from "./types";
 
 /** Retrieves photographs attached directly to an existing stop or terminal. */
@@ -62,6 +67,33 @@ export async function getAdminMapImagesForProposal(
   return images;
 }
 
+
+
+/**
+ * Retrieves the persistent queue of pending route-change proposal photos.
+ * Unlike the proposal review dialog loader, this includes photos whose parent
+ * proposal/group is already approved, rejected, or conflicted.
+ */
+export async function getAdminRouteChangeProposalPhotoQueue(
+  expectedUserId: string,
+): Promise<AdminRouteChangeProposalPhotoQueueItem[]> {
+  const payload = await requestAdmin(
+    "/map-images/proposal-queue",
+    expectedUserId,
+  );
+
+  if (
+    !Array.isArray(payload.images) ||
+    !payload.images.every(isAdminRouteChangeProposalPhotoQueueItem)
+  ) {
+    throw new Error(
+      "Admin service returned invalid route-change proposal photo queue data.",
+    );
+  }
+
+  return payload.images as AdminRouteChangeProposalPhotoQueueItem[];
+}
+
 /** Individually approves or rejects a map photograph. */
 export async function moderateAdminMapImage(
   expectedUserId: string,
@@ -75,6 +107,12 @@ export async function moderateAdminMapImage(
   if (action !== "approve" && action !== "reject") {
     throw new Error("A valid image moderation action is required.");
   }
+  if (
+    action === "reject" &&
+    (typeof moderationNote !== "string" || !moderationNote.trim())
+  ) {
+    throw new Error("A rejection reason is required for a photograph.");
+  }
   if (moderationNote !== undefined && (typeof moderationNote !== "string" || moderationNote.length > 500)) {
     throw new Error("Moderation notes cannot exceed 500 characters.");
   }
@@ -83,7 +121,9 @@ export async function moderateAdminMapImage(
     method: "POST",
     body: {
       action,
-      ...(moderationNote !== undefined ? { moderation_note: moderationNote } : {}),
+      ...(moderationNote !== undefined
+        ? { moderation_note: moderationNote.trim() }
+        : {}),
     },
   });
 
