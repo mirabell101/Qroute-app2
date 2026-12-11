@@ -1,5 +1,4 @@
-
-import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
+import NotificationBell from "@/components/notifications/NotificationBell";
 import ProfileDropdown from "@/components/account/profiledropdown";
 
 import {
@@ -59,7 +58,6 @@ export default function Base({
 
       {/* INDEPENDENT HEADER (same look as the user Home page) */}
       <header className="fixed top-0 left-[64px] right-0 z-[3000] flex min-h-[88px] w-auto items-center gap-2 px-2 py-4 sm:min-h-[104px] shadow-sm sm:left-[72px] sm:gap-4 sm:px-6 lg:left-[250px] lg:gap-5 lg:px-6">
-
         {/* SEARCH */}
         <TransitMapSearch
           map={map}
@@ -75,18 +73,9 @@ export default function Base({
           disabled={map.transportTypesLoading}
         />
 
-        {/* ADMIN NOTIFICATION + PROFILE */}
+        {/* SHARED NOTIFICATION + PROFILE */}
         <div className="relative ml-auto flex h-[55px] shrink-0 items-center gap-2 sm:gap-3">
-          <AdminNotificationBell
-            adminUserId={currentUserId}
-            className="
-              group relative flex h-[44px] w-[44px] shrink-0 items-center justify-center
-              rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              transition-all duration-200
-              hover:scale-105 hover:bg-gray-100
-              hover:shadow-[0_4px_12px_rgba(0,0,0,0.22)]
-            "
-          />
+          <NotificationBell currentUserId={currentUserId} />
 
           <ProfileDropdown
             currentUserId={currentUserId}
