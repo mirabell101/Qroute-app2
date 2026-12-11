@@ -47,4 +47,37 @@ router.post("/", requireAuth, async (_req, res) => {
   }
 });
 
+
+/**
+ * GET /api/auth/session/status
+ *
+ * Checks whether an authenticated session is still permitted
+ * to access QRoute.
+ *
+ * requireAuth verifies the Supabase token and checks the
+ * authoritative user moderation state.
+ */
+router.get("/status", requireAuth, (_req, res) => {
+  const user = res.locals.user as
+    | { id?: string }
+    | undefined;
+
+  if (!user?.id) {
+    res.status(401).json({
+      success: false,
+      message: "Authentication required.",
+    });
+
+    return;
+  }
+
+  res.setHeader("Cache-Control", "no-store");
+
+  res.status(200).json({
+    success: true,
+    userId: user.id,
+  });
+});
+
+
 export default router;

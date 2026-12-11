@@ -223,6 +223,18 @@ function sendDatabaseError(
     return;
   }
 
+  // Only identify an error as a mute restriction when the
+  // database error explicitly indicates that the account is muted.
+  if (/\bmuted\b/i.test(error.message)) {
+    res.status(403).json({
+      success: false,
+      code: "ACCOUNT_MUTED",
+      message:
+        "Your account is currently muted. Community participation is disabled while the mute is active.",
+    });
+    return;
+  }
+
   console.error(
     "[community] Database request failed:",
     error.message,

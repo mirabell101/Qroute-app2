@@ -7,6 +7,7 @@ import {
   MessageSquare,
   Plus,
   Send,
+  ShieldAlert,
   ThumbsDown,
   ThumbsUp,
   X,
@@ -28,6 +29,7 @@ import {
   getCommunityPosts,
   getMyCommunityVotes,
   getCommunityVoteStates,
+  isCommunityMutedError,
   removeCommunityVote,
   removeCommunityPostPhotos,
   reportCommunityTarget,
@@ -289,6 +291,7 @@ export default function Community({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loginPrompt, setLoginPrompt] = useState("");
+  const [showMutedActionPopup, setShowMutedActionPopup] = useState(false);
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reportTarget, setReportTarget] = useState<CommunityReportTarget | null>(null);
@@ -1118,7 +1121,17 @@ useEffect(() => {
       if (uploadedPhotoPaths.length) {
         await removeCommunityPostPhotos(uploadedPhotoPaths).catch(() => undefined);
       }
-      setError(submitError instanceof Error ? submitError.message : "Unable to publish your post.");
+
+      if (isCommunityMutedError(submitError)) {
+        setError("");
+        setShowMutedActionPopup(true);
+      } else {
+        setError(
+          submitError instanceof Error
+            ? submitError.message
+            : "Unable to publish your post.",
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -1155,12 +1168,59 @@ useEffect(() => {
           : await removeCommunityVote(post.id);
         applyVoteStates([savedState], new Map([[post.id, revision]]));
       } catch (voteError) {
+        // A mute only blocks creating/changing a vote. Removing an existing
+        // vote is intentionally still allowed.
+        const mutedFailure =
+          nextVote !== null && isCommunityMutedError(voteError);
+
+        if (mutedFailure) {
+          setError("");
+          setShowMutedActionPopup(true);
+        }
+
         if (getVoteRevision(post.id) === revision) {
+          let refreshed = false;
+
           try {
             const [savedState] = await getCommunityVoteStates([post.id]);
-            if (savedState) applyVoteStates([savedState], new Map([[post.id, revision]]));
+
+            if (savedState) {
+              applyVoteStates(
+                [savedState],
+                new Map([[post.id, revision]]),
+              );
+              refreshed = true;
+            }
           } catch {
-            setError(voteError instanceof Error ? voteError.message : "Unable to save your vote.");
+            // Fall through and restore the last known vote below.
+          }
+
+          if (!refreshed) {
+            if (currentVote) {
+              requestedVotesRef.current[post.id] = currentVote;
+            } else {
+              delete requestedVotesRef.current[post.id];
+            }
+
+            setVotes((previous) => {
+              const next = { ...previous };
+
+              if (currentVote) {
+                next[post.id] = currentVote;
+              } else {
+                delete next[post.id];
+              }
+
+              return next;
+            });
+
+            if (!mutedFailure) {
+              setError(
+                voteError instanceof Error
+                  ? voteError.message
+                  : "Unable to save your vote.",
+              );
+            }
           }
         }
       }
@@ -1200,7 +1260,17 @@ useEffect(() => {
       addCommunityCommentOnce(created);
       setCommentDrafts((previous) => ({ ...previous, [postId]: "" }));
     } catch (commentError) {
-      setError(commentError instanceof Error ? commentError.message : "Unable to submit your comment.");
+      if (isCommunityMutedError(commentError)) {
+        setError("");
+        setShowMutedActionPopup(true);
+        return;
+      }
+
+      setError(
+        commentError instanceof Error
+          ? commentError.message
+          : "Unable to submit your comment.",
+      );
     }
   };
 
@@ -1255,11 +1325,16 @@ useEffect(() => {
       setError("");
       setNotice("Your report was submitted successfully.");
     } catch (reportErrorValue) {
-      setReportError(
-        reportErrorValue instanceof Error
-          ? reportErrorValue.message
-          : "Unable to submit your report.",
-      );
+      if (isCommunityMutedError(reportErrorValue)) {
+        setReportError("");
+        setShowMutedActionPopup(true);
+      } else {
+        setReportError(
+          reportErrorValue instanceof Error
+            ? reportErrorValue.message
+            : "Unable to submit your report.",
+        );
+      }
     } finally {
       setReportSubmitting(false);
     }
@@ -1647,6 +1722,48 @@ useEffect(() => {
       )}
 
       
+      {showMutedActionPopup && (
+        <div
+          className="fixed inset-0 z-[7000] flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setShowMutedActionPopup(false)}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="community-muted-title"
+            aria-describedby="community-muted-description"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50">
+              <ShieldAlert size={28} className="text-red-600" />
+            </div>
+
+            <h2
+              id="community-muted-title"
+              className="mt-4 text-lg font-bold text-gray-900"
+            >
+              Your account is currently muted
+            </h2>
+
+            <p
+              id="community-muted-description"
+              className="mt-2 text-sm leading-relaxed text-gray-600"
+            >
+              Community participation is disabled while the mute is active.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setShowMutedActionPopup(false)}
+              className="mt-5 w-full rounded-lg bg-[#12395A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1b4b6f]"
+            >
+              Understood
+            </button>
+          </section>
+        </div>
+      )}
+
       {loginPrompt && (
         <div
           className="fixed inset-0 z-[6000] flex items-center justify-center bg-black/30"
