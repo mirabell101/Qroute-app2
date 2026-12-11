@@ -10,7 +10,7 @@ import {
   formatMapReportReporter,
   getMapReportTargetLabel,
   getStatusStyle,
-} from "@/pages/admin/reports/reportsModel";
+} from "../../../pages/admin/reports/reportsModel";;
 
 interface MapReportsTableProps {
   reports: AdminMapReportRecord[];

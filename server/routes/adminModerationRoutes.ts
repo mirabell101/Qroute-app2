@@ -4,6 +4,7 @@ import {
   getAdminCommunityPosts,
   getAdminReports,
   updateAdminReportStatus,
+  applyAdminUserRestrictionFromCommunityReport,
 } from "../admin.ts";
 
 import {
@@ -1877,4 +1878,106 @@ router.patch(
   },
 );
 
+router.post(
+  "/reports/:id/user-restriction",
+  async (req: Request, res: Response) => {
+    const reportId = parseRouteId(req.params.id);
+    const body = getRequestBody(req.body);
+
+    if (reportId === null || !body) {
+      res.status(400).json({
+        success: false,
+        message: "Valid Community Report restriction details are required.",
+      });
+
+      return;
+    }
+
+    const action = body.action;
+
+    if (
+      action !== "mute" &&
+      action !== "ban_temporary" &&
+      action !== "ban_permanent"
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "A supported report moderation action is required.",
+      });
+
+      return;
+    }
+
+    const durationValue = body.durationSeconds;
+    const durationSeconds =
+      durationValue === undefined ? null : durationValue;
+
+    if (
+      durationSeconds !== null &&
+      (
+        typeof durationSeconds !== "number" ||
+        !Number.isSafeInteger(durationSeconds)
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Duration must be a whole number of seconds or null.",
+      });
+
+      return;
+    }
+
+    const reasonValue = body.reason;
+    const reason =
+      reasonValue === undefined ? null : reasonValue;
+
+    if (reason !== null && typeof reason !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "The restriction reason must be text.",
+      });
+
+      return;
+    }
+
+    if (
+      typeof reason === "string" &&
+      reason.length > 1000
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Restriction reasons cannot exceed 1000 characters.",
+      });
+
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      const restriction =
+        await applyAdminUserRestrictionFromCommunityReport(
+          getSupabaseAdminClient(),
+          context.adminUserId,
+          reportId,
+          action,
+          durationSeconds,
+          reason,
+        );
+
+      res.json({
+        success: true,
+        restriction,
+      });
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to apply the Community Report restriction.",
+      );
+    }
+  },
+);
 export default router;

@@ -2,14 +2,12 @@
 import {
   ArrowLeft,
   CheckCircle2,
-  Crown,
   FileText,
   Medal,
   MessageCircle,
   Route,
   ShieldCheck,
   Sparkles,
-  Trophy,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
@@ -59,7 +57,7 @@ const badges: BadgeDefinition[] = [
     requirement:
       "Have at least 1 submitted report result in a successful administrative action",
     eligibilityNote:
-      "Qualifying actions include deleting or hiding a community post or comment, archiving a route, stop, or terminal, and applying a mute or ban to a user. When reports from multiple users are grouped for one moderation decision, every reporter included in that group qualifies once the action succeeds. Merely reviewing or dismissing a report does not count.",
+      "Qualifying actions include hiding or deleting a reported community post, archiving a reported route, stop, or terminal, and applying a mute or ban through a Community Report. When multiple reports for the same target are grouped for one moderation decision, every distinct reporter qualifies once the action succeeds. Merely reviewing or dismissing a report does not count. Comment moderation actions will qualify once comment hide/delete functionality is implemented.",
     icon: ShieldCheck,
     color: "text-blue-600",
     background: "bg-blue-50",
@@ -70,10 +68,9 @@ const badges: BadgeDefinition[] = [
     tier: "Platinum",
     description:
       "Help expand and improve QRoute's transportation information through approved route and terminal contributions.",
-    requirement:
-      "Have at least 1 eligible contribution approved",
+    requirement: "Have at least 1 eligible contribution approved",
     eligibilityNote:
-      "Includes adding a new route, adding a new terminal, or modifying an existing terminal. A photograph attached to an existing contribution is not counted as a separate contribution.",
+      "Includes adding a new route, adding a new terminal, or modifying an existing terminal. Standalone stop submissions and photo-only proposals do not qualify. Only the canonical structural proposal actually approved counts; duplicate proposals dismissed as part of the same group do not earn this badge.",
     icon: Route,
     color: "text-emerald-600",
     background: "bg-emerald-50",
@@ -87,32 +84,10 @@ const badges: BadgeDefinition[] = [
     requirement:
       "Have at least 1 eligible contribution explicitly rejected by an administrator",
     eligibilityNote:
-      "Only an explicit rejection qualifies. A duplicate proposal automatically dropped because an equivalent proposal from another contributor was approved does not count as a rejection.",
+      "Only an explicit rejection of an eligible route or terminal contribution qualifies. A duplicate proposal automatically dismissed because an equivalent proposal from another contributor was approved does not count as a rejection. Photo-only proposals, withdrawn proposals, and conflicted proposals do not qualify.",
     icon: Medal,
     color: "text-violet-600",
     background: "bg-violet-50",
-  },
-  {
-    id: "content-master",
-    name: "Content Master",
-    tier: "Platinum",
-    description:
-      "Become a consistent source of useful transportation information for the QRoute community.",
-    requirement: "Publish 100 community posts",
-    icon: Crown,
-    color: "text-violet-600",
-    background: "bg-violet-50",
-  },
-  {
-    id: "qroute-legend",
-    name: "QRoute Legend",
-    tier: "Diamond",
-    description:
-      "Reach an outstanding milestone through your continued participation and contributions to QRoute.",
-    requirement: "Earn 2,500 QPoints",
-    icon: Trophy,
-    color: "text-sky-600",
-    background: "bg-sky-50",
   },
 ];
 
@@ -199,10 +174,6 @@ export default function PointsBadges() {
                 <h2 className="text-xl font-bold text-[#12395A] sm:text-2xl">
                   Your Membership
                 </h2>
-
-                <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-xs font-semibold text-gray-500">
-                  Level —
-                </span>
               </div>
 
               <p className="mt-1 text-sm text-gray-500">
@@ -220,36 +191,36 @@ export default function PointsBadges() {
                     Membership progress: <strong>Awaiting data</strong>
                   </p>
 
-                  <p className="text-gray-500">
-                    Next Level: <strong>—</strong>
-                  </p>
                 </div>
               </div>
             </div>
           </div>
 
           {/* MEMBER STATISTICS */}
-          <div className="mt-7 grid grid-cols-1 gap-3 border-t border-gray-100 pt-6 sm:grid-cols-3">
-            <div className="rounded-xl border border-gray-100 bg-[#F8FAFD] p-4 text-center">
-              <p className="text-sm text-gray-500">Total Earned</p>
-              <p className="mt-1 text-xl font-bold text-[#12395A]">—</p>
-              <p className="text-xs text-gray-400">QPoints</p>
-            </div>
+            <div className="mt-7 grid grid-cols-1 gap-3 border-t border-gray-100 pt-6 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                "Posts Published",
+                "Reports Resulting in Action",
+                "Approved Contributions",
+              ].map((label) => (
+                <div
+                  key={label}
+                  className="rounded-xl border border-gray-100 bg-[#F8FAFD] p-4 text-center"
+                >
+                  <p className="text-sm text-gray-500">{label}</p>
+                  <p className="mt-1 text-xl font-bold text-[#12395A]">—</p>
+                  <p className="text-xs text-gray-400">Activities</p>
+                </div>
+              ))}
 
-            <div className="rounded-xl border border-gray-100 bg-[#F8FAFD] p-4 text-center">
-              <p className="text-sm text-gray-500">Posts Published</p>
-              <p className="mt-1 text-xl font-bold text-[#12395A]">—</p>
-              <p className="text-xs text-gray-400">Posts</p>
+              <div className="rounded-xl border border-gray-100 bg-[#F8FAFD] p-4 text-center">
+                <p className="text-sm text-gray-500">Unlocked Badges</p>
+                <p className="mt-1 text-xl font-bold text-[#1687B5]">
+                  — / {badges.length}
+                </p>
+                <p className="text-xs text-gray-400">Achievements</p>
+              </div>
             </div>
-
-            <div className="rounded-xl border border-gray-100 bg-[#F8FAFD] p-4 text-center">
-              <p className="text-sm text-gray-500">Unlocked Badges</p>
-              <p className="mt-1 text-xl font-bold text-[#1687B5]">
-                — / {badges.length}
-              </p>
-              <p className="text-xs text-gray-400">Achievements</p>
-            </div>
-          </div>
         </section>
 
         {/* BADGE COLLECTION */}

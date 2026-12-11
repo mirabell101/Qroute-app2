@@ -2,7 +2,7 @@ import type {
   AdminMapReportRecord,
   AdminMapReportTargetManagementState,
 } from "@/lib/admin/types";
-import { formatMapReportDate, getMapReportTargetLabel } from "@/pages/admin/reports/reportsModel";
+import { formatMapReportDate, getMapReportTargetLabel } from "../../../pages/admin/reports/reportsModel";;
 
 interface MapReportTargetManagementProps {
   report: AdminMapReportRecord;

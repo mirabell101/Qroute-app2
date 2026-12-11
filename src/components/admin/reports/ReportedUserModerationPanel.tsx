@@ -1,12 +1,12 @@
-import type { AdminUserRestrictionPayload } from "@/lib/admin/types";
+import type { CommunityReportRestrictionAction } from "@/lib/admin/reports";
 
 interface ReportedUserModerationPanelProps {
   reportedUserId: string | null;
-  action: AdminUserRestrictionPayload["action"];
+  action: CommunityReportRestrictionAction;
   duration: string;
   reason: string;
   isApplying: boolean;
-  onActionChange: (value: AdminUserRestrictionPayload["action"]) => void;
+  onActionChange: (value: CommunityReportRestrictionAction) => void;
   onDurationChange: (value: string) => void;
   onReasonChange: (value: string) => void;
   onApply: () => void;
@@ -33,7 +33,7 @@ export default function ReportedUserModerationPanel({
       <div>
         <h4 className="font-semibold text-[#102E4D]">User moderation</h4>
         <p className="mt-1 text-xs leading-5 text-slate-500">
-          Uses the same restriction system as User Management. Applying a restriction does not change this report&apos;s status.
+          Applies a restriction through this exact Community Report. The report status remains unchanged.
         </p>
       </div>
 
@@ -55,17 +55,15 @@ export default function ReportedUserModerationPanel({
               value={action}
               onChange={(event) =>
                 onActionChange(
-                  event.target.value as AdminUserRestrictionPayload["action"],
+                  event.target.value as CommunityReportRestrictionAction,
                 )
               }
               disabled={isApplying}
               className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#102E4D] focus:ring-2 focus:ring-blue-100"
             >
               <option value="mute">Mute user</option>
-              <option value="unmute">Remove mute</option>
               <option value="ban_temporary">Temporary ban</option>
               <option value="ban_permanent">Permanent ban</option>
-              <option value="unban">Remove ban</option>
             </select>
           </div>
 

@@ -647,6 +647,8 @@ export interface AdminReportRecord {
   status: "Pending" | "Reviewed" | "Dismissed";
 
   description: string;
+  reportedUserProfilePhotoUrl: string | null;
+reportedUserGoogleProfilePhotoUrl: string | null;
 
 }
 

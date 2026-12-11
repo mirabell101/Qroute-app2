@@ -317,6 +317,21 @@ export interface AdminUserRestrictionPayload {
   reason?: string;
 }
 
+export interface AdminUserRestrictionResult {
+  userId: string;
+  action: AdminUserRestrictionAction;
+
+  isBanned: boolean;
+  isMuted: boolean;
+  isPermanentBan: boolean;
+
+  banExpiresAt: string | null;
+  muteExpiresAt: string | null;
+
+  isEffectivelyBanned: boolean;
+  isEffectivelyMuted: boolean;
+}
+
 export interface AdminUserModerationHistoryItem {
   id: string;
   actionKey: string;

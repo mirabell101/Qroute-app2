@@ -1,5 +1,5 @@
 import { MapPinned, Users } from "lucide-react";
-import type { ReportTab } from "@/pages/admin/reports/reportsModel";
+import type { ReportTab } from "../../../pages/admin/reports/reportsModel";;
 
 interface ReportsTabSwitcherProps {
   activeTab: ReportTab;

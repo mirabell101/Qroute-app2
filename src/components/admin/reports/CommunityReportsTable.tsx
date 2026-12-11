@@ -1,6 +1,6 @@
 import { ChevronDown, Search, X, Eye } from "lucide-react";
 import type { AdminReportRecord } from "@/lib/admin/types";
-import { getStatusStyle, type ReportStatus, type ReportType } from "@/pages/admin/reports/reportsModel";
+import { getStatusStyle, type ReportStatus, type ReportType } from "../../../pages/admin/reports/reportsModel";;
 
 interface CommunityReportsTableProps {
   reports: AdminReportRecord[];

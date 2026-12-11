@@ -273,3 +273,25 @@ export async function restoreAdminCommunityPost(
     },
   );
 }
+
+export async function restoreReportedPostFromReportsManagement(
+  expectedUserId: string,
+  postId: string,
+  adminNote: string,
+): Promise<void> {
+  const normalizedNote = adminNote.trim();
+  if (!normalizedNote) {
+    throw new Error("An administrator note is required to reinstate the reported post.");
+  }
+  if (normalizedNote.length > 2000) {
+    throw new Error("The administrator note cannot exceed 2000 characters.");
+  }
+
+  await requestAdmin(`/posts/${encodeURIComponent(postId)}/reinstate`, expectedUserId, {
+    method: "POST",
+    body: {
+      source: "reports_management",
+      adminNote: normalizedNote,
+    },
+  });
+}

@@ -10,7 +10,7 @@ import {
   formatMapReportReason,
   formatMapReportReporter,
   getMapReportTargetLabel,
-} from "@/pages/admin/reports/reportsModel";
+} from "../../../pages/admin/reports/reportsModel";;
 import MapReportTargetManagement from "./MapReportTargetManagement";
 
 interface MapReportReviewModalProps {
