@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "@/lib/api";
 import { validateImage } from "@/lib/mapImages";
 import { supabase } from "@/lib/supabase";
+import { QROUTE_BADGE_KEYS, type QRouteBadgeKey } from "@/lib/badges";
 import {
   buildCommunityPhotoUrl,
   normalizeCommunityPhotoPaths,
@@ -74,6 +75,18 @@ interface PublicCommunityData {
   posts: PublicCommunityPostData[];
   comments: CommunityComment[];
 }
+export interface CommunityAuthorBadge {
+  author_id: string;
+  badge_key: QRouteBadgeKey;
+}
+
+function isCommunityBadgeKey(value: unknown): value is QRouteBadgeKey {
+  return (
+    typeof value === "string" &&
+    (QROUTE_BADGE_KEYS as readonly string[]).includes(value)
+  );
+}
+
 export interface CommunityPostInput {
   title: string;
   content: string;
@@ -116,6 +129,86 @@ export function sortCommunityCommentsNewestFirst(
       right.id.localeCompare(left.id),
   );
 }
+/**
+ * Loads only publicly displayable badge keys for authors who appear in
+ * visible Community posts or comments. The database RPC intentionally does
+ * not return award source metadata or private moderation details.
+ */
+export async function getCommunityAuthorBadges(
+  authorIds: string[],
+): Promise<Record<string, QRouteBadgeKey[]>> {
+  const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const userIds = [
+    ...new Set(
+      authorIds
+        .map((authorId) => authorId.trim())
+        .filter((authorId) => uuidPattern.test(authorId)),
+    ),
+  ];
+
+  if (!userIds.length) return {};
+
+  type PublicBadgeRpcResult = {
+    data: unknown[] | null;
+    error: { message: string } | null;
+  };
+
+  // This RPC is added by the accompanying SQL migration. Keep the cast local
+  // so projects whose generated Supabase types have not been regenerated can
+  // still type-check without weakening the rest of the Supabase client.
+  const callPublicBadgeRpc = supabase.rpc.bind(supabase) as unknown as (
+    functionName: string,
+    args: { p_author_ids: string[] },
+  ) => PromiseLike<PublicBadgeRpcResult>;
+
+  const badgesByAuthorId: Record<string, QRouteBadgeKey[]> = {};
+  const requestedIds = new Set(userIds);
+  const batchSize = 200;
+
+  for (let index = 0; index < userIds.length; index += batchSize) {
+    const batch = userIds.slice(index, index + batchSize);
+    const { data, error } = await callPublicBadgeRpc(
+      "get_public_community_author_badges",
+      { p_author_ids: batch },
+    );
+
+    if (error) throw new Error(error.message);
+
+    if (data !== null && !Array.isArray(data)) {
+      throw new Error("Community service returned invalid author badges.");
+    }
+
+    for (const row of data ?? []) {
+      if (
+        typeof row !== "object" ||
+        row === null ||
+        Array.isArray(row)
+      ) {
+        continue;
+      }
+
+      const record = row as Record<string, unknown>;
+      const authorId = record.author_id;
+      const badgeKey = record.badge_key;
+
+      if (
+        typeof authorId !== "string" ||
+        !requestedIds.has(authorId) ||
+        !isCommunityBadgeKey(badgeKey)
+      ) {
+        continue;
+      }
+
+      const authorBadges = badgesByAuthorId[authorId] ?? [];
+      if (!authorBadges.includes(badgeKey)) {
+        badgesByAuthorId[authorId] = [...authorBadges, badgeKey];
+      }
+    }
+  }
+
+  return badgesByAuthorId;
+}
+
 export async function getCommunityAccess(
   userId: string,
 ): Promise<CommunityAccess> {
@@ -570,3 +663,4 @@ export async function createCommunityComment(
   );
   return result.comment;
 }
+

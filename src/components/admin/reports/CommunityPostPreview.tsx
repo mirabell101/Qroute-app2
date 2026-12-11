@@ -16,7 +16,7 @@ import {
   type CommunityPost,
 } from "@/lib/community";
 import { getTransportOptions, type TransportTypeOption } from "@/lib/contributions";
-import { formatCommunityPostDate } from "@/pages/admin/reports/reportsModel";
+import { formatCommunityPostDate } from "../../../pages/admin/reports/reportsModel";
 
 interface CommunityPostPreviewProps {
   postId: string | null;

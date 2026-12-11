@@ -2,15 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   EyeOff,
+  FileText,
   Flag,
   ImagePlus,
+  Medal,
+  MessageCircle,
   MessageSquare,
   Plus,
+  Route,
   Send,
   ShieldAlert,
+  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import {useLocation,useNavigate,} from "react-router-dom";
 import { CommunityPostMap } from "@/components/map/CommunityPostMap";
@@ -23,6 +29,7 @@ import {
   createCommunityComment,
   createCommunityPost,
   getCommunityAccess,
+  getCommunityAuthorBadges,
   getCommunityComments,
   getCommunityPost,
   getCommunityProfilePhotoUrls,
@@ -50,6 +57,7 @@ import type {
   CommunityReportTarget,
   CommunityVoteType,
 } from "@/lib/community";
+import type { QRouteBadgeKey } from "@/lib/badges";
 import {
   COMMUNITY_REPORT_REASONS,
   validateCommunityReportDraft,
@@ -229,6 +237,85 @@ function CommunityAuthorAvatar({
   );
 }
 
+type CommunityBadgePresentation = {
+  label: string;
+  icon: LucideIcon;
+  color: string;
+  background: string;
+};
+
+const COMMUNITY_BADGE_PRESENTATION: Record<
+  QRouteBadgeKey,
+  CommunityBadgePresentation
+> = {
+  community_voice: {
+    label: "Community Voice",
+    icon: MessageCircle,
+    color: "text-amber-700",
+    background: "bg-amber-50",
+  },
+  route_poster: {
+    label: "Route Poster",
+    icon: FileText,
+    color: "text-slate-600",
+    background: "bg-slate-100",
+  },
+  community_watcher: {
+    label: "Community Watcher",
+    icon: ShieldCheck,
+    color: "text-blue-700",
+    background: "bg-blue-50",
+  },
+  route_builder: {
+    label: "Route Builder",
+    icon: Route,
+    color: "text-emerald-700",
+    background: "bg-emerald-50",
+  },
+  nice_try: {
+    label: "Nice Try",
+    icon: Medal,
+    color: "text-violet-700",
+    background: "bg-violet-50",
+  },
+};
+
+function CommunityAuthorBadges({
+  badgeKeys,
+}: {
+  badgeKeys: QRouteBadgeKey[];
+}) {
+  if (!badgeKeys.length) return null;
+
+  const badgeNames = badgeKeys
+    .map((badgeKey) => COMMUNITY_BADGE_PRESENTATION[badgeKey].label);
+
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1"
+      role="group"
+      aria-label={`Earned badges: ${badgeNames.join(", ")}`}
+    >
+      {badgeKeys.map((badgeKey) => {
+        const badge = COMMUNITY_BADGE_PRESENTATION[badgeKey];
+        const Icon = badge.icon;
+
+        return (
+          <span
+            key={badgeKey}
+            title={badge.label}
+            role="img"
+            aria-label={badge.label}
+            className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${badge.background} ${badge.color}`}
+          >
+            <Icon size={12} aria-hidden="true" strokeWidth={2.4} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export default function Community({
   currentUserId,
   isAdmin = false,
@@ -247,6 +334,10 @@ export default function Community({
     userId: string | null;
     urls: Record<string, CommunityAuthorPhotoUrls>;
   }>({ userId: null, urls: {} });
+  const [communityBadges, setCommunityBadges] = useState<{
+    authorIdsKey: string;
+    byAuthorId: Record<string, QRouteBadgeKey[]>;
+  }>({ authorIdsKey: "", byAuthorId: {} });
   const [votes, setVotes] = useState<Record<string, CommunityVoteType>>({});
   const [voteAnimationTokens, setVoteAnimationTokens] = useState<Record<string, { like: number; dislike: number }>>({});
   const [votesUserId, setVotesUserId] = useState<string | null>(null);
@@ -321,10 +412,16 @@ export default function Community({
   );
   const communityAuthorIds = useMemo(() => [...new Set([
     ...posts.map((post) => post.author_id),
+    notificationPost?.author_id,
     ...Object.values(comments).flat().map((comment) => comment.author_id),
   ].filter((authorId): authorId is string =>
     typeof authorId === "string" && authorId.trim().length > 0,
-  ))].sort(), [posts, comments]);
+  ))].sort(), [posts, comments, notificationPost]);
+  const communityAuthorIdsKey = communityAuthorIds.join(",");
+  const communityBadgesByAuthorId =
+    communityBadges.authorIdsKey === communityAuthorIdsKey
+      ? communityBadges.byAuthorId
+      : {};
   const communityPhotoUrls =
     communityPhotos.userId === (currentUserId ?? "anonymous")
       ? communityPhotos.urls
@@ -714,6 +811,40 @@ useEffect(() => {
     communityAuthorIds,
     communityPhotos,
   ]);
+
+  // Badges are public Community identity markers. The database RPC returns
+  // only earned badge keys for authors who appear in visible posts/comments.
+  useEffect(() => {
+    let active = true;
+    const authorIds = communityAuthorIdsKey
+      ? communityAuthorIdsKey.split(",")
+      : [];
+
+    if (!authorIds.length) {
+      setCommunityBadges({ authorIdsKey: "", byAuthorId: {} });
+      return () => {
+        active = false;
+      };
+    }
+
+    void getCommunityAuthorBadges(authorIds)
+      .then((byAuthorId) => {
+        if (!active) return;
+        setCommunityBadges({ authorIdsKey: communityAuthorIdsKey, byAuthorId });
+      })
+      .catch((badgeError: unknown) => {
+        if (!active) return;
+        setCommunityBadges({
+          authorIdsKey: communityAuthorIdsKey,
+          byAuthorId: {},
+        });
+        console.warn("Unable to load Community author badges:", badgeError);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [communityAuthorIdsKey]);
 
   useEffect(() => {
     let active = true;
@@ -1511,6 +1642,9 @@ useEffect(() => {
                         <div className="min-w-0">
                           <p className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
                             <span className="truncate">{post.author_display_name}</span>
+                            <CommunityAuthorBadges
+                              badgeKeys={communityBadgesByAuthorId[post.author_id ?? ""] ?? []}
+                            />
                             {post.author_is_admin && (
                               <span aria-label="Admin" className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]">
                                 Admin
@@ -1607,7 +1741,7 @@ useEffect(() => {
                     {commentsOpen[post.id] && (
                       <div className="mt-2 space-y-2 border-t border-gray-100 pt-3">
                         {commentsLoading[post.id] && <p role="status" className="text-sm text-gray-500">Loading comments…</p>}
-                        {(comments[post.id] ?? []).map((comment) => <div key={comment.id} className="rounded-lg bg-gray-50 px-3 py-2"><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-2"><CommunityAuthorAvatar photoUrl={communityPhotoUrls[comment.author_id ?? ""]?.profilePhotoUrl} googlePhotoUrl={communityPhotoUrls[comment.author_id ?? ""]?.googleProfilePhotoUrl ?? (comment.author_id === currentUserId ? profileAccount?.googleProfilePhotoUrl : null)} /><strong className="flex min-w-0 items-center gap-1.5 truncate text-xs"><span className="truncate">{comment.author_display_name}</span>{comment.author_is_admin && <span aria-label="Admin" className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]">Admin</span>}</strong></div><time className="shrink-0 text-[11px] text-gray-500">{formatDate(comment.created_at)}</time></div><p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{comment.content}</p>{isCommunityUser && <div className="mt-1 flex gap-2"><button type="button" onClick={() => openReportDialog({ kind: "comment", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report comment</button><button type="button" onClick={() => openReportDialog({ kind: "comment-author", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report author</button></div>}</div>)}
+                        {(comments[post.id] ?? []).map((comment) => <div key={comment.id} className="rounded-lg bg-gray-50 px-3 py-2"><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-2"><CommunityAuthorAvatar photoUrl={communityPhotoUrls[comment.author_id ?? ""]?.profilePhotoUrl} googlePhotoUrl={communityPhotoUrls[comment.author_id ?? ""]?.googleProfilePhotoUrl ?? (comment.author_id === currentUserId ? profileAccount?.googleProfilePhotoUrl : null)} /><strong className="flex min-w-0 items-center gap-1.5 truncate text-xs"><span className="truncate">{comment.author_display_name}</span><CommunityAuthorBadges badgeKeys={communityBadgesByAuthorId[comment.author_id ?? ""] ?? []} />{comment.author_is_admin && <span aria-label="Admin" className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]">Admin</span>}</strong></div><time className="shrink-0 text-[11px] text-gray-500">{formatDate(comment.created_at)}</time></div><p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{comment.content}</p>{isCommunityUser && <div className="mt-1 flex gap-2"><button type="button" onClick={() => openReportDialog({ kind: "comment", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report comment</button><button type="button" onClick={() => openReportDialog({ kind: "comment-author", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report author</button></div>}</div>)}
                         {!commentsLoading[post.id] && (comments[post.id]?.length ?? 0) === 0 && <p className="text-sm text-gray-500">No comments yet.</p>}
                         {currentUserId && isCommunityUser ? <div className="flex gap-2"><input maxLength={1000} value={commentDrafts[post.id] ?? ""} onChange={(event) => setCommentDrafts((previous) => ({ ...previous, [post.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") void submitComment(post.id); }} placeholder="Write a comment…" className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#12395A]" /><button type="button" onClick={() => void submitComment(post.id)} aria-label="Send comment" className="rounded-lg bg-[#12395A] px-3 text-white"><Send size={16} /></button></div> : <button type="button" onClick={currentUserId ? () => setError("A Registered User or Admin account is required to comment.") : promptLogin} className="text-sm font-medium text-[#12395A] underline">{currentUserId ? "Registered Users and Admins can comment" : "Sign in to comment"}</button>}
                       </div>
