@@ -3220,30 +3220,146 @@ export default function Contribution({
   };
 
   const buildRouteChangeInput = () => {
-    const canonical = automaticRouteChangePlacement;
+    const automatic = automaticRouteChangePlacement;
     const proposed = routeChangePlacement;
 
     if (
       !selectedExistingRoute ||
-      canonical?.status !== "ready" ||
+      automatic?.status !== "ready" ||
       proposed?.status !== "ready"
     ) {
       return null;
     }
 
-    // Keep the legacy proposal payload in its automatic/original-compatible
-    // order. proposedStopOrder separately captures the final manual order.
-    const points: RouteChangePointInput[] =
-      canonical.points.map((item) => {
-        if (item.source === "base") {
-          return {
-            kind: item.point.kind,
-            existingId: item.point.id,
-          };
+    // The base proposal RPC validates a canonical list that must contain
+    // every original route location in its original relative order. Do not
+    // use the final editor order for this list: removals and manual reorders
+    // are represented separately by pointEdits.proposedStopOrder and
+    // pointEdits.removeFromRoute.
+    //
+    // Rebuild that canonical list from the selected route's ordered keys,
+    // then place only the additions around/between those base points using
+    // the automatic placement metadata. This makes it impossible for a
+    // manual editor reorder or a removal to omit/reorder an original point
+    // in the legacy `points` payload.
+    const canonicalBasePoints: AutomaticBasePoint[] =
+      routeChangeBasePoints.map((point) => {
+        const key = pointKey(point.kind, point.id);
+        const edit = routeChangeEdits[key];
+
+        return {
+          key,
+          name: edit?.name ?? point.name,
+          latitude: edit?.latitude ?? point.latitude,
+          longitude: edit?.longitude ?? point.longitude,
+          source: "base",
+          kind: point.kind,
+          existingId: point.id,
+          point,
+        };
+      });
+
+    const automaticAdditions = automatic.points.filter(
+      (item): item is AutomaticAdditionPoint => item.source === "addition"
+    );
+
+    if (automaticAdditions.length !== routePoints.length) {
+      throw new Error(
+        "The added locations could not be matched to the selected route sequence. Reload the route and try again."
+      );
+    }
+
+    const placementByKey = new Map(
+      automatic.placements.map((placement) => [
+        placement.pointKey,
+        placement,
+      ] as const)
+    );
+
+    const frontAdditions: AutomaticAdditionPoint[] = [];
+    const middleAdditions = new Map<number, AutomaticAdditionPoint[]>();
+    const backAdditions: AutomaticAdditionPoint[] = [];
+
+    // `automaticAdditions` is already in deterministic coordinate order
+    // within each segment. Keep that order when regrouping the additions.
+    for (const addition of automaticAdditions) {
+      const placement = placementByKey.get(addition.key);
+
+      if (!placement) {
+        throw new Error(
+          "A new location is missing its calculated route position. Reposition it and try again."
+        );
+      }
+
+      if (placement.position === "front") {
+        frontAdditions.push(addition);
+      } else if (placement.position === "back") {
+        backAdditions.push(addition);
+      } else {
+        const segmentIndex = placement.afterBasePointIndex;
+        if (
+          !Number.isInteger(segmentIndex) ||
+          segmentIndex < 0 ||
+          segmentIndex >= canonicalBasePoints.length - 1
+        ) {
+          throw new Error(
+            "A new location refers to an invalid original route segment. Reposition it and try again."
+          );
         }
 
-        return buildRouteChangePoint(item.point);
-      });
+        const segmentAdditions = middleAdditions.get(segmentIndex) ?? [];
+        segmentAdditions.push(addition);
+        middleAdditions.set(segmentIndex, segmentAdditions);
+      }
+    }
+
+    const canonicalPoints: Array<AutomaticBasePoint | AutomaticAdditionPoint> = [
+      ...frontAdditions,
+    ];
+
+    for (let index = 0; index < canonicalBasePoints.length; index += 1) {
+      const basePoint = canonicalBasePoints[index];
+      if (!basePoint) continue;
+
+      canonicalPoints.push(basePoint);
+      canonicalPoints.push(...(middleAdditions.get(index) ?? []));
+    }
+
+    canonicalPoints.push(...backAdditions);
+
+    // Fail in the UI rather than sending a malformed proposal if any base
+    // location is missing, duplicated, or out of its original relative order.
+    const expectedBaseKeys = selectedExistingRoute.keys;
+    const submittedBaseKeys = canonicalPoints
+      .filter((item): item is AutomaticBasePoint => item.source === "base")
+      .map((item) => item.key);
+
+    if (
+      submittedBaseKeys.length !== expectedBaseKeys.length ||
+      submittedBaseKeys.some((key, index) => key !== expectedBaseKeys[index])
+    ) {
+      throw new Error(
+        "The selected route's original locations could not be preserved in order. Reload the route before submitting this proposal."
+      );
+    }
+
+    const canonicalKeys = canonicalPoints.map((item) => item.key);
+    if (new Set(canonicalKeys).size !== canonicalKeys.length) {
+      throw new Error(
+        "The proposed route contains a repeated location. Remove the duplicate and try again."
+      );
+    }
+
+    const points: RouteChangePointInput[] = canonicalPoints.map((item) => {
+      if (item.source === "base") {
+        return {
+          kind: item.point.kind,
+          existingId: item.point.id,
+        };
+      }
+
+      return buildRouteChangePoint(item.point);
+    });
 
     const proposedOrderByKey = new Map(
       proposed.points.map((item, index) => [
@@ -3255,7 +3371,7 @@ export default function Contribution({
     const finalPointCount = proposed.points.length;
     let removedOrderIndex = 0;
 
-    const pointEdits = canonical.points.map((item, index) => {
+    const pointEdits = canonicalPoints.map((item, index) => {
       const isRemoved =
         item.source === "base" &&
         routeChangeRemovedKeys.includes(item.key);
@@ -3266,7 +3382,7 @@ export default function Contribution({
 
       if (!proposedStopOrder) {
         throw new Error(
-          "The proposed route sequence is incomplete."
+          "The proposed route sequence is incomplete. Restore missing locations or rebuild the final order before submitting."
         );
       }
 
@@ -3311,7 +3427,7 @@ export default function Contribution({
 
       if (item.point.existingId === null) {
         const replacesStopOrder = item.point.replacesPointKey
-          ? canonical.points.findIndex(
+          ? canonicalPoints.findIndex(
               (candidate) =>
                 candidate.key === item.point.replacesPointKey
             ) + 1
@@ -3373,7 +3489,7 @@ export default function Contribution({
 
     return {
       routeId: selectedExistingRoute.id,
-      proposalType: canonical.proposalType,
+      proposalType: automatic.proposalType,
       proposedName: shouldSubmitProposedName
         ? name.trim()
         : undefined,
@@ -3892,6 +4008,47 @@ export default function Contribution({
         if (!proposalInput) {
           throw new Error(
             "Unable to construct the proposed route sequence."
+          );
+        }
+
+        // Capture the selected route after an explicit null check. Keeping
+        // this stable local reference also preserves TypeScript's narrowing
+        // across the asynchronous catalog refresh below.
+        const routeBeingModified = selectedExistingRoute;
+
+        if (!routeBeingModified) {
+          throw new Error(
+            "Choose an approved route to modify before submitting."
+          );
+        }
+
+        // The proposal's canonical base list must match the currently saved
+        // route sequence. Refresh the catalog immediately before submission
+        // so an edit opened before another moderator/user changed the route
+        // cannot send a stale original sequence to the database.
+        const latestCatalog = await getTransitCatalog(
+          currentUserId,
+          routeBeingModified.transportTypeId
+        );
+        const latestRoute = latestCatalog.routes.find(
+          (route) => route.id === routeBeingModified.id
+        );
+
+        if (!latestRoute) {
+          throw new Error(
+            "This route is no longer available for modification. Reload the vehicle catalog and choose an active approved route."
+          );
+        }
+
+        const routeSequenceChanged =
+          latestRoute.keys.length !== routeBeingModified.keys.length ||
+          latestRoute.keys.some(
+            (key, index) => key !== routeBeingModified.keys[index]
+          );
+
+        if (routeSequenceChanged) {
+          throw new Error(
+            "This route's approved locations changed while the form was open. Close Modify Route, reload the vehicle catalog, and reopen the route before submitting."
           );
         }
 
