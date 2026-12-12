@@ -5,6 +5,7 @@ import { Flag } from "lucide-react";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
 import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import AdminSidebar from "@/components/admin/AdminSidebar";
+import AdminExportButtons from "@/components/admin/AdminExportButtons";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 
 import {
@@ -942,13 +943,25 @@ export default function Reports() {
             </div>
           </section>
 
-          <ReportsTabSwitcher
-            activeTab={activeReportTab}
-            communityPendingCount={pendingCount}
-            mapPendingCount={mapPendingCount}
-            disabled={isUpdating || isUpdatingMapReport || isApplyingMapTargetAction}
-            onChange={handleReportTabChange}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <ReportsTabSwitcher
+              activeTab={activeReportTab}
+              communityPendingCount={pendingCount}
+              mapPendingCount={mapPendingCount}
+              disabled={isUpdating || isUpdatingMapReport || isApplyingMapTargetAction}
+              onChange={handleReportTabChange}
+            />
+            <AdminExportButtons
+              adminUserId={userId ?? undefined}
+              module="reports"
+              reportScope={activeReportTab}
+              onError={(message) =>
+                activeReportTab === "map"
+                  ? setMapErrorMessage(message)
+                  : setErrorMessage(message)
+              }
+            />
+          </div>
 
           {activeReportTab === "community" ? (
             <CommunityReportsTable

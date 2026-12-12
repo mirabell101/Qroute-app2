@@ -22,13 +22,6 @@ import {
   Flag,
   Users,
   Settings,
-<<<<<<< HEAD
-  MapPinned,
-  Menu,
-  LogOut,
-=======
-  Clock,
->>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
   ShieldCheck,
   Map,
   UserCog,

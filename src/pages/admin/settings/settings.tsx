@@ -1,5 +1,5 @@
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
@@ -7,6 +7,13 @@ import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 import AdminSidebar from "@/components/admin/AdminSidebar";
 import { logoutCurrentDevice } from "@/lib/authLogout";
+import {
+  createAdminBackup,
+  downloadAdminBackup,
+  listAdminBackups,
+  restoreAdminBackup,
+  type AdminBackupMetadata,
+} from "@/lib/adminApi";
 import {
   X,
   UserRound,
@@ -25,16 +32,40 @@ import {
 } from "lucide-react";
 
 type Backup = {
-  id: number;
+  id: string;
   date: string;
   size: string;
+  filename: string;
+  totalRows: number;
 };
 
-const initialBackups: Backup[] = [
-  { id: 1, date: "September 16, 2026", size: "2.4 MB" },
-  { id: 2, date: "September 15, 2026", size: "2.3 MB" },
-  { id: 3, date: "September 14, 2026", size: "2.2 MB" },
-];
+function formatBackupDate(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toLocaleString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatBackupSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function toBackupItem(meta: AdminBackupMetadata): Backup {
+  return {
+    id: meta.id,
+    date: formatBackupDate(meta.createdAt),
+    size: formatBackupSize(meta.sizeBytes),
+    filename: meta.filename,
+    totalRows: meta.totalRows,
+  };
+}
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -80,74 +111,175 @@ const handleLogout = async () => {
   const [passwordMessage, setPasswordMessage] = useState("");
 
   // Backup and restore
-  const [backups, setBackups] = useState<Backup[]>(initialBackups);
-  const [lastBackup, setLastBackup] = useState("September 16, 2026");
+  const [backups, setBackups] = useState<Backup[]>([]);
+  const [lastBackup, setLastBackup] = useState("No backups yet");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [restoreTarget, setRestoreTarget] = useState<Backup | null>(null);
+  const [uploadedBackupPayload, setUploadedBackupPayload] =
+    useState<unknown | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<
+    | { kind: "history"; backup: Backup }
+    | { kind: "upload"; filename: string; date: string; payload: unknown }
+    | null
+  >(null);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
   const [notification, setNotification] = useState("");
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    listAdminBackups(userId)
+      .then((items) => {
+        if (!active) return;
+        const mapped = items.map(toBackupItem);
+        setBackups(mapped);
+        if (mapped.length > 0) {
+          setLastBackup(mapped[0].date);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setNotification(
+          error instanceof Error
+            ? error.message
+            : "Unable to load backup history.",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   // Save changes
   const [saved, setSaved] = useState(false);
 
-  function handleBackup() {
-    const now = new Date();
+  async function handleBackup() {
+    if (!userId || isBackingUp) return;
+    setIsBackingUp(true);
+    setNotification("");
 
-    const formattedDate = now.toLocaleDateString("en-US", {
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-    });
-
-    const newBackup: Backup = {
-      id: Date.now(),
-      date: formattedDate,
-      size: "2.5 MB",
-    };
-
-    setBackups((current) => [newBackup, ...current]);
-    setLastBackup(formattedDate);
-    setNotification(
-      "Backup preview created. Connect the backend to generate a real database backup.",
-    );
+    try {
+      const { backup } = await createAdminBackup(userId);
+      const item = toBackupItem(backup);
+      setBackups((current) => [item, ...current]);
+      setLastBackup(item.date);
+      setNotification(
+        `Backup created and downloaded (${item.filename}, ${item.totalRows.toLocaleString()} records).`,
+      );
+    } catch (error: unknown) {
+      setNotification(
+        error instanceof Error ? error.message : "Unable to create backup.",
+      );
+    } finally {
+      setIsBackingUp(false);
+    }
   }
 
-  function handleRestore() {
-    if (!restoreTarget) return;
+  async function handleRestore() {
+    if (!restoreTarget || !userId || isRestoring) return;
+    setIsRestoring(true);
+    setNotification("");
 
-    setNotification(
-      `Restore request for ${restoreTarget.date} confirmed. Backend integration is required to restore actual database records.`,
-    );
+    try {
+      const summary =
+        restoreTarget.kind === "history"
+          ? await restoreAdminBackup(userId, {
+              backupId: restoreTarget.backup.id,
+            })
+          : await restoreAdminBackup(userId, {
+              backup: restoreTarget.payload,
+            });
 
-    setRestoreTarget(null);
+      setNotification(
+        `Database restored successfully (${summary.totalRowsRestored.toLocaleString()} records restored).`,
+      );
+      if (restoreTarget.kind === "upload") {
+        setSelectedFile(null);
+        setUploadedBackupPayload(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
+        }
+      }
+      setRestoreTarget(null);
+    } catch (error: unknown) {
+      setNotification(
+        error instanceof Error
+          ? error.message
+          : "Unable to restore backup. The file may be invalid or corrupted.",
+      );
+      setRestoreTarget(null);
+    } finally {
+      setIsRestoring(false);
+    }
   }
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
 
     if (!file) return;
 
-    const validExtension = file.name.toLowerCase().endsWith(".sql");
+    const validExtension =
+      file.name.toLowerCase().endsWith(".json") ||
+      file.name.toLowerCase().endsWith(".qroute-backup.json");
 
     if (!validExtension) {
-      setNotification("Please select a valid SQL backup file (.sql).");
+      setNotification(
+        "Please select a valid QRoute backup file (.json or .qroute-backup.json).",
+      );
       setSelectedFile(null);
+      setUploadedBackupPayload(null);
       event.target.value = "";
       return;
     }
 
-    setSelectedFile(file);
-    setNotification(`Selected backup file: ${file.name}`);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        parsed.format !== "qroute-backup" ||
+        parsed.version !== 1 ||
+        typeof parsed.checksum !== "string" ||
+        typeof parsed.tables !== "object" ||
+        parsed.tables === null
+      ) {
+        throw new Error("Invalid QRoute backup file format.");
+      }
+
+      setSelectedFile(file);
+      setUploadedBackupPayload(parsed);
+      setNotification(
+        `Validated backup file: ${file.name}. Click "Restore Uploaded Backup" to proceed.`,
+      );
+    } catch {
+      setNotification(
+        "The selected file is corrupted or not a valid QRoute backup file.",
+      );
+      setSelectedFile(null);
+      setUploadedBackupPayload(null);
+      event.target.value = "";
+    }
   }
 
   function handleUpload() {
-    if (!selectedFile) {
+    if (!selectedFile || !uploadedBackupPayload) {
       fileInputRef.current?.click();
       return;
     }
 
-    setNotification(
-      `${selectedFile.name} is ready for upload. Connect the backend to import the backup into the database.`,
-    );
+    const parsed = uploadedBackupPayload as { createdAt?: unknown };
+    const dateLabel =
+      typeof parsed.createdAt === "string"
+        ? formatBackupDate(parsed.createdAt)
+        : selectedFile.name;
+
+    setRestoreTarget({
+      kind: "upload",
+      filename: selectedFile.name,
+      date: dateLabel,
+      payload: uploadedBackupPayload,
+    });
   }
 
   function handlePasswordChange(event: React.FormEvent<HTMLFormElement>) {
@@ -383,11 +515,12 @@ const handleLogout = async () => {
 
                 <button
                   type="button"
-                  onClick={handleBackup}
-                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#19476D]"
+                  disabled={!userId || isBackingUp}
+                  onClick={() => void handleBackup()}
+                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#19476D] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Download size={16} />
-                  Back up now
+                  {isBackingUp ? "Creating backup..." : "Back up now"}
                 </button>
               </div>
 
@@ -401,29 +534,54 @@ const handleLogout = async () => {
                 </div>
 
                 <div className="divide-y divide-slate-200">
-                  {backups.map((backup) => (
-                    <div
-                      key={backup.id}
-                      className="flex items-center justify-between gap-3 py-4"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#102E4D]">
-                          {backup.date}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {backup.size}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setRestoreTarget(backup)}
-                        className="shrink-0 rounded-lg border border-[#102E4D]/50 px-4 py-2 text-xs font-medium text-[#102E4D] transition hover:bg-[#102E4D] hover:text-white"
+                  {backups.length === 0 ? (
+                    <p className="py-4 text-xs text-slate-500">
+                      No backups created yet. Click &quot;Back up now&quot; to create one.
+                    </p>
+                  ) : (
+                    backups.map((backup) => (
+                      <div
+                        key={backup.id}
+                        className="flex items-center justify-between gap-3 py-4"
                       >
-                        Restore
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#102E4D]">
+                            {backup.date}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {backup.size} · {backup.totalRows.toLocaleString()} records
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              userId &&
+                              void downloadAdminBackup(
+                                userId,
+                                backup.id,
+                                backup.filename,
+                              )
+                            }
+                            title="Download backup"
+                            className="rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-50"
+                          >
+                            <Download size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRestoreTarget({ kind: "history", backup })
+                            }
+                            className="rounded-lg border border-[#102E4D]/50 px-4 py-2 text-xs font-medium text-[#102E4D] transition hover:bg-[#102E4D] hover:text-white"
+                          >
+                            Restore
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -432,7 +590,7 @@ const handleLogout = async () => {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".sql"
+                  accept=".json,.qroute-backup.json"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -449,7 +607,7 @@ const handleLogout = async () => {
                       : "Upload backup file"}
                   </span>
                   <span className="text-[11px] text-slate-400">
-                    SQL files only (.sql)
+                    QRoute backup files (.json)
                   </span>
                 </button>
 
@@ -460,7 +618,7 @@ const handleLogout = async () => {
                     className="mt-3 w-full rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#19476D]"
                   >
                     <Upload size={15} className="mr-2 inline" />
-                    Upload Backup
+                    Restore Uploaded Backup
                   </button>
                 )}
               </div>
@@ -652,8 +810,12 @@ const handleLogout = async () => {
 
             <p className="mt-2 text-sm leading-6 text-slate-600">
               Are you sure you want to restore the backup from{" "}
-              <strong>{restoreTarget.date}</strong>? Restoring an older backup
-              may replace current database records.
+              <strong>
+                {restoreTarget.kind === "history"
+                  ? restoreTarget.backup.date
+                  : restoreTarget.date}
+              </strong>
+              ? Existing database records may be overwritten.
             </p>
 
             <div className="mt-6 flex justify-end gap-3">
@@ -667,10 +829,11 @@ const handleLogout = async () => {
 
               <button
                 type="button"
-                onClick={handleRestore}
-                className="rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#19476D]"
+                disabled={isRestoring}
+                onClick={() => void handleRestore()}
+                className="rounded-lg bg-[#102E4D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#19476D] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Confirm Restore
+                {isRestoring ? "Restoring..." : "Confirm Restore"}
               </button>
             </div>
           </section>

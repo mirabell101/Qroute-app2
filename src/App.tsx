@@ -1233,79 +1233,7 @@ function App() {
      * - Does not replace or modify the separate admin notification
      *   implementation.
      */
-<<<<<<< HEAD
-    return (<AccountProfileProvider userId={currentUserId} sessionGeneration={currentSessionGeneration}>
-      <RecentSearchesProvider userId={currentUserId}>
-        <SavedItemsProvider userId={currentUserId} sessionGeneration={currentSessionGeneration}>
-          <Routes>
-            {/* =================================================
-            PUBLIC ROUTES
-        ================================================== */}
-            {/*
-          Public location photo gallery.
-          This route intentionally does not use protectedPage,
-          adminPage, or any authentication redirect.
-        */}
-            <Route path="/photos/:kind/:id" element={<PhotoGalleryPage />}/>
-            <Route path="/" element={oauthCallbackPending ? (<Navigate to={`/auth/callback${window.location.search}${window.location.hash}`} replace/>) : googleOAuthSessionPendingVerification || authLoading || roleLoading ? (<LoadingScreen />) : authenticatedIdentity ? (currentUserRole ? (<Navigate to={roleLandingPath(currentUserRole)} replace/>) : (<RoleVerificationError />)) : (<Landing currentUserId={currentUserId} onLogout={handleLogout}/>)}/>
-            <Route path="/base" element={<Landing currentUserId={currentUserId} onLogout={handleLogout}/>}/>
-            {/* =================================================
-            REGISTERED-USER ROUTES
-        ================================================== */}
-            <Route path="/home" element={googleOAuthSessionPendingVerification ? (<LoadingScreen />) : homeRouteMode === "loading" ? (<LoadingScreen />) : homeRouteMode === "visitor" ? (<Landing currentUserId={currentUserId} onLogout={handleLogout}/>) : !authenticatedIdentity ? (<Navigate to="/login" replace/>) : !currentUserRole ? (roleLoading ? (<LoadingScreen />) : (<RoleVerificationError />)) : currentUserHomeRedirectPath ? (<Navigate to={currentUserHomeRedirectPath} replace/>) : (protectedPage((userId) => (<Home currentUserId={userId} onLogout={handleLogout}/>)))}/>
-            <Route path="/saved" element={protectedPage((userId) => (<Saved currentUserId={userId} onLogout={handleLogout}/>))}/>
-            <Route path="/recents" element={googleOAuthSessionPendingVerification || authLoading ? (<LoadingScreen />) : (<RecentSearches key={sessionProviderKey} currentUserId={currentUserId} onLogout={handleLogout}/>)}/>
-            <Route path="/contribution" element={protectedPage((userId) => (<Contribution currentUserId={userId} onLogout={handleLogout}/>))}/>
-            <Route path="/profile" element={protectedPage((userId) => (<Profile currentUserId={userId} onLogout={handleLogout}/>))}/>
-            <Route path="/points-badges" element={protectedPage(() => (<PointsBadges />))}/>
-            {/* =================================================
-            GOOGLE DISPLAY NAME COMPLETION
-        ================================================== */}
-            <Route path="/register-user/display-name-gauth" element={displayNamePage()}/>
-            {/* =================================================
-            COMMUNITY
-            Visitors may view the community.
-        ================================================== */}
-            <Route path="/community" element={<Community currentUserId={currentUserId} onLogout={handleLogout}/>}/>
-            {/* =================================================
-            AUTHENTICATION CALLBACK
-        ================================================== */}
-            <Route path="/auth/callback" element={<AuthCallback authLoading={authLoading} currentUserId={currentUserId}/>}/>
-            {/* =================================================
-            VISITOR AUTHENTICATION ROUTES
-        ================================================== */}
-            <Route path="/login" element={guestOnlyPage(() => <Login />)}/>
-            <Route path="/signup" element={guestOnlyPage(() => <SignUp />)}/>
-            <Route path="/otp" element={<OTP />}/>
-            <Route path="/forgot-password" element={<Forgotpassword />}/>
-            <Route path="/resetpassword" element={<Resetpassword />}/>
-            <Route path="/reset-password" element={<Resetpassword />}/>
-            <Route path="/reset-otp" element={<ResetOTP />}/>
-            <Route path="/terms-and-condition" element={<TermsAndConditions />}/>
-            <Route path="/privacy-policy" element={<PrivacyPolicy />}/>
-            {/* =================================================
-            ADMIN ROUTES
-        ================================================== */}
-            <Route path="/admin" element={adminPage(() => (<Navigate to="/admin/dashboard" replace/>))}/>
-            <Route path="/admin/fare-management" element={adminPage(() => (<FareManagement />))}/>
-            <Route path="/admin/base" element={adminPage((userId) => (<AdminBase currentUserId={userId} onLogout={handleLogout}/>))}/>
-            <Route path="/admin/dashboard" element={adminPage(() => (<Dashboard />))}/>
-            <Route path="/admin/routes" element={adminPage(() => <RouteManagement />, ["admin", "moderator"])}/>
-            <Route path="/admin/post-management" element={adminPage(() => (<PostManagement />))}/>
-            <Route path="/admin/reports" element={adminPage(() => (<Reports />))}/>
-            <Route path="/admin/notifications" element={adminPage(() => (<Notifications />))}/>
-            <Route path="/admin/activity" element={adminPage(() => (<AdminActivity />))}/>
-            <Route path="/admin/users" element={adminPage(() => (<UserManagement />))}/>
-            <Route path="/admin/settings" element={adminPage(() => (<Settings />))}/>
-            {/* =================================================
-            UNKNOWN ROUTES
-        ================================================== */}
-            <Route path="*" element={<Navigate to="/" replace/>}/>
-          </Routes>
-        </SavedItemsProvider>
-      </RecentSearchesProvider>
-    </AccountProfileProvider>);
-=======
+
 
     return (
         <AccountProfileProvider
@@ -1666,6 +1594,13 @@ function App() {
                                 />
 
                                 <Route
+                                    path="/admin/activity"
+                                    element={adminPage(() => (
+                                        <AdminActivity />
+                                    ))}
+                                />
+
+                                <Route
                                     path="/admin/users"
                                     element={adminPage(() => (
                                         <UserManagement />
@@ -1694,7 +1629,6 @@ function App() {
             </AdminPendingReportsProvider>
         </AccountProfileProvider>
     );
->>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
 }
 
 export default App;

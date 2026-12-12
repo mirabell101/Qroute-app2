@@ -182,32 +182,6 @@ const requireAuth: RequestHandler = async (
       return;
     }
 
-<<<<<<< HEAD
-    if (process.env.SUPABASE_SECRET_KEY) {
-      const moderation = await getEffectiveUserModerationStatus(
-        getSupabaseAdminClient(),
-        user.id,
-      );
-
-      if (moderation.isBanned) {
-        res.status(403).json({
-          success: false,
-          code: "ACCOUNT_BANNED",
-          message: formatBanMessage(moderation),
-        });
-
-        return;
-      }
-    }
-
-    /**
-     * These values are attached only after Supabase
-     * independently verifies the supplied access token.
-     *
-     * Preserve the existing locals for compatibility with
-     * all downstream routes and middleware.
-     */
-=======
     // The token must be verified before checking its owner
     // against the authoritative moderation record.
     let restrictions: EffectiveRestrictions;
@@ -256,7 +230,6 @@ const requireAuth: RequestHandler = async (
     }
 
     // Preserve all existing authenticated request locals.
->>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
     res.locals.user = user;
     res.locals.userId = user.id;
     res.locals.authenticatedUserId = user.id;

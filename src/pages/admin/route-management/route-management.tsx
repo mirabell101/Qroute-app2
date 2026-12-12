@@ -21,6 +21,7 @@ import {
 import { getTransitCatalog, getTransportOptions, pointKey } from "@/lib/contributions";
 import type { ExistingPoint, TransportVariantOption } from "@/lib/contributions";
 import AdminSidebar from "@/components/admin/AdminSidebar";
+import AdminExportButtons from "@/components/admin/AdminExportButtons";
 import Contribution from "@/pages/registered-user/contribution/contribution";
 import {
   Image as ImageIcon,
@@ -1316,9 +1317,16 @@ export default function RouteManagement() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <Eye size={15} />
-                Route details and location photos are shown together; photo decisions remain separate
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                <div className="flex items-center gap-2">
+                  <Eye size={15} />
+                  Route details and location photos are shown together; photo decisions remain separate
+                </div>
+                <AdminExportButtons
+                  adminUserId={userId ?? undefined}
+                  module="routes"
+                  onError={(message) => setErrorMessage(message)}
+                />
               </div>
             </div>
 

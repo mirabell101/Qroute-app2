@@ -34,6 +34,7 @@ import {
 } from "@/lib/sessionCoordinator";
 
 import AdminSidebar from "@/components/admin/AdminSidebar";
+import AdminExportButtons from "@/components/admin/AdminExportButtons";
 
 import {
   Users,
@@ -1602,12 +1603,19 @@ export default function UserManagement() {
                 </p>
               </div>
 
-              <span className="text-xs font-medium text-slate-500">
-                {totalCount.toLocaleString()}{" "}
-                {totalCount === 1
-                  ? "matching user"
-                  : "matching users"}
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs font-medium text-slate-500">
+                  {totalCount.toLocaleString()}{" "}
+                  {totalCount === 1
+                    ? "matching user"
+                    : "matching users"}
+                </span>
+                <AdminExportButtons
+                  adminUserId={userId ?? undefined}
+                  module="users"
+                  onError={(message) => setErrorMessage(message)}
+                />
+              </div>
             </div>
 
             <div className="w-full overflow-x-auto">

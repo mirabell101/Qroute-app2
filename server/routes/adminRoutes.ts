@@ -31,6 +31,15 @@ import {
 } from "../adminNotifications.ts";
 
 import {
+  exportAdminReports,
+  exportAdminRoutes,
+  exportAdminUsers,
+  type ExportFormat,
+  type ReportExportScope,
+  type TransitExportScope,
+} from "../adminExports.ts";
+
+import {
   parseAdminRouteUpdateInput,
 } from "../adminValidation.ts";
 
@@ -49,6 +58,7 @@ import {
 } from "./adminRouteHelpers.ts";
 
 const router = Router();
+
 const userRestrictionActions = [
   "mute",
   "unmute",
@@ -321,7 +331,6 @@ router.get(
         success: false,
         message: "Authentication required.",
       });
-
       return;
     }
 
@@ -350,7 +359,6 @@ router.patch(
         success: false,
         message: "A valid route id is required.",
       });
-
       return;
     }
 
@@ -363,7 +371,6 @@ router.patch(
         message:
           parsed.error ?? "Valid route update details are required.",
       });
-
       return;
     }
 
@@ -374,7 +381,6 @@ router.patch(
         success: false,
         message: "Authentication required.",
       });
-
       return;
     }
 
@@ -408,7 +414,6 @@ router.delete(
         success: false,
         message: "A valid route id is required.",
       });
-
       return;
     }
 
@@ -419,7 +424,6 @@ router.delete(
         success: false,
         message: "Authentication required.",
       });
-
       return;
     }
 
@@ -492,7 +496,6 @@ router.get(
         success: false,
         message: "Page must be a positive integer.",
       });
-
       return;
     }
 
@@ -512,7 +515,6 @@ router.get(
         message:
           "Page size must be 10, 25, 50, or 100.",
       });
-
       return;
     }
 
@@ -526,7 +528,6 @@ router.get(
         success: false,
         message: "Search must be a single text value.",
       });
-
       return;
     }
 
@@ -541,7 +542,6 @@ router.get(
         message:
           "Search text cannot exceed 100 characters.",
       });
-
       return;
     }
 
@@ -555,7 +555,6 @@ router.get(
         message:
           "Status must be all, active, muted, banned, or deleted.",
       });
-
       return;
     }
 
@@ -618,7 +617,6 @@ router.patch(
         message:
           "A valid user id and supported account role are required.",
       });
-
       return;
     }
 
@@ -685,7 +683,6 @@ router.post(
         success: false,
         message: "Valid user restriction details are required.",
       });
-
       return;
     }
 
@@ -698,7 +695,6 @@ router.post(
         success: false,
         message: "A supported moderation action is required.",
       });
-
       return;
     }
 
@@ -719,7 +715,6 @@ router.post(
         message:
           "Duration must be a whole number of seconds or null.",
       });
-
       return;
     }
 
@@ -736,7 +731,6 @@ router.post(
         success: false,
         message: "The restriction reason must be text.",
       });
-
       return;
     }
 
@@ -749,7 +743,6 @@ router.post(
         message:
           `Restriction reasons cannot exceed ${maximumRestrictionReasonLength} characters.`,
       });
-
       return;
     }
 
@@ -798,8 +791,10 @@ router.post(
     } else if (action === "mute") {
       if (
         durationSeconds !== null &&
-        (durationSeconds < minDurationSeconds ||
-          durationSeconds > maxDurationSeconds)
+        (
+          durationSeconds < minDurationSeconds ||
+          durationSeconds > maxDurationSeconds
+        )
       ) {
         res.status(400).json({
           success: false,
@@ -857,7 +852,6 @@ router.get(
         success: false,
         message: "A valid user id is required.",
       });
-
       return;
     }
 
@@ -958,7 +952,6 @@ router.patch(
         success: false,
         message: "A valid notification id is required.",
       });
-
       return;
     }
 
@@ -983,6 +976,272 @@ router.patch(
         res,
         error,
         "Unable to mark the notification as read.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Data Exports (PDF, CSV, XLSX)
+// -----------------------------------------------------------------------------
+
+const VALID_EXPORT_FORMATS = new Set<ExportFormat>([
+  "pdf",
+  "csv",
+  "xlsx",
+]);
+
+const VALID_REPORT_SCOPES = new Set<ReportExportScope>([
+  "community",
+  "map",
+]);
+
+const VALID_TRANSIT_EXPORT_SCOPES = new Set<TransitExportScope>([
+  "all_transit",
+  "routes",
+  "stops",
+  "terminals",
+  "transport_types",
+  "map_images",
+  "route_change_history",
+]);
+
+function parseExportFormat(
+  value: unknown,
+): ExportFormat | null {
+  if (typeof value !== "string") return null;
+
+  const normalized = value.trim().toLowerCase() as ExportFormat;
+
+  return VALID_EXPORT_FORMATS.has(normalized)
+    ? normalized
+    : null;
+}
+
+/**
+ * Parses one or more transit export scopes from repeated `scope` query
+ * parameters. The browser sends each selected scope separately, for example:
+ *
+ * /api/admin/exports/routes?format=xlsx&scope=routes&scope=map_images
+ *
+ * No scope defaults to all_transit for backward compatibility. The all_transit
+ * option is exclusive and cannot be combined with individual scopes.
+ */
+function parseTransitExportScopes(
+  value: unknown,
+): TransitExportScope[] | null {
+  if (value === undefined) {
+    return ["all_transit"];
+  }
+
+  const values = Array.isArray(value) ? value : [value];
+
+  if (
+    values.length === 0 ||
+    !values.every(
+      (item): item is string => typeof item === "string",
+    )
+  ) {
+    return null;
+  }
+
+  const normalizedScopes = [
+    ...new Set(
+      values.map((item) => item.trim().toLowerCase()),
+    ),
+  ];
+
+  if (
+    normalizedScopes.length === 0 ||
+    normalizedScopes.some(
+      (scope) =>
+        !VALID_TRANSIT_EXPORT_SCOPES.has(
+          scope as TransitExportScope,
+        ),
+    )
+  ) {
+    return null;
+  }
+
+  if (
+    normalizedScopes.includes("all_transit") &&
+    normalizedScopes.length !== 1
+  ) {
+    return null;
+  }
+
+  return normalizedScopes as TransitExportScope[];
+}
+
+function sendExportFile(
+  res: Response,
+  result: {
+    buffer: Buffer;
+    contentType: string;
+    filename: string;
+  },
+) {
+  res.setHeader("Content-Type", result.contentType);
+
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${result.filename}"`,
+  );
+
+  res.setHeader("Cache-Control", "no-store");
+
+  res.send(result.buffer);
+}
+
+// -----------------------------------------------------------------------------
+// User exports
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/exports/users",
+  async (req: Request, res: Response) => {
+    const format = parseExportFormat(req.query.format);
+
+    if (!format) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid export format (pdf, csv, or xlsx) is required.",
+      });
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      const result = await exportAdminUsers(
+        getSupabaseClientForAccessToken(
+          context.accessToken,
+        ),
+        context.adminUserId,
+        format,
+      );
+
+      sendExportFile(res, result);
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to export user accounts.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Reports exports
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/exports/reports",
+  async (req: Request, res: Response) => {
+    const format = parseExportFormat(req.query.format);
+
+    if (!format) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid export format (pdf, csv, or xlsx) is required.",
+      });
+      return;
+    }
+
+    const rawScope =
+      typeof req.query.scope === "string"
+        ? (
+            req.query.scope.trim().toLowerCase() as ReportExportScope
+          )
+        : "community";
+
+    if (!VALID_REPORT_SCOPES.has(rawScope)) {
+      res.status(400).json({
+        success: false,
+        message:
+          "Report export scope must be 'community' or 'map'.",
+      });
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      const result = await exportAdminReports(
+        getSupabaseClientForAccessToken(
+          context.accessToken,
+        ),
+        format,
+        rawScope,
+      );
+
+      sendExportFile(res, result);
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to export reports.",
+      );
+    }
+  },
+);
+
+// -----------------------------------------------------------------------------
+// Transit exports
+// -----------------------------------------------------------------------------
+
+router.get(
+  "/exports/routes",
+  async (req: Request, res: Response) => {
+    const format = parseExportFormat(req.query.format);
+
+    if (!format) {
+      res.status(400).json({
+        success: false,
+        message:
+          "A valid export format (pdf, csv, or xlsx) is required.",
+      });
+      return;
+    }
+
+    const scopes = parseTransitExportScopes(req.query.scope);
+
+    if (!scopes) {
+      res.status(400).json({
+        success: false,
+        message:
+          "Transit export scope must be one or more of: all_transit, routes, stops, terminals, transport_types, map_images, route_change_history. The all_transit scope cannot be combined with other scopes.",
+      });
+      return;
+    }
+
+    const context = getVerifiedAdminContext(res);
+
+    if (!context) return;
+
+    try {
+      // The database RPC is intentionally restricted to service_role.
+      // Authentication and administrator authorization are still checked above;
+      // only the server-side admin client is used to execute the export RPC.
+      const result = await exportAdminRoutes(
+        getSupabaseAdminClient(),
+        format,
+        scopes,
+      );
+
+      sendExportFile(res, result);
+    } catch (error: unknown) {
+      sendAdminError(
+        res,
+        error,
+        "Unable to export transit data.",
       );
     }
   },

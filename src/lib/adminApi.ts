@@ -16,8 +16,7 @@ export * from "./admin/users";
 export * from "./admin/community";
 export * from "./admin/reports";
 export * from "./admin/notifications";
-<<<<<<< HEAD
 export * from "./admin/auditLogs";
-=======
 export * from "./admin/mapReports";
->>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
+export * from "./admin/exports";
+export * from "./admin/backups";

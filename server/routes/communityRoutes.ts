@@ -223,12 +223,6 @@ function sendDatabaseError(
     return;
   }
 
-<<<<<<< HEAD
-  if (error.code === "42501") {
-    res.status(403).json({
-      success: false,
-      message: "You do not have permission to perform this Community action.",
-=======
   // Only identify an error as a mute restriction when the
   // database error explicitly indicates that the account is muted.
   if (/\bmuted\b/i.test(error.message)) {
@@ -237,19 +231,22 @@ function sendDatabaseError(
       code: "ACCOUNT_MUTED",
       message:
         "Your account is currently muted. Community participation is disabled while the mute is active.",
->>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
     });
     return;
   }
 
-<<<<<<< HEAD
-  console.error("[community] Database request failed:", error.message);
-=======
+  if (error.code === "42501") {
+    res.status(403).json({
+      success: false,
+      message: "You do not have permission to perform this Community action.",
+    });
+    return;
+  }
+
   console.error(
     "[community] Database request failed:",
     error.message,
   );
->>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
 
   res.status(500).json({
     success: false,
