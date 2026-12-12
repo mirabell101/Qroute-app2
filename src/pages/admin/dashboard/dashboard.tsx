@@ -2,9 +2,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
-import AccountAvatar from "@/components/account/AccountAvatar";
 import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
+import AdminProfileMenu from "@/components/admin/AdminProfileMenu";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
 
 import {
@@ -15,19 +14,21 @@ import {
 
 import { logoutCurrentDevice } from "@/lib/authLogout";
 
-import { getAdminNavigationDestination } from "@/pages/admin/adminNavigation";
+import AdminSidebar from "@/components/admin/AdminSidebar";
 
 import {
-  LayoutDashboard,
   Route,
-  Receipt,
   FileText,
   Flag,
   Users,
   Settings,
+<<<<<<< HEAD
   MapPinned,
   Menu,
   LogOut,
+=======
+  Clock,
+>>>>>>> 1a60dfd1c321ef1d8515d6a3f1d0fda6b68579c5
   ShieldCheck,
   Map,
   UserCog,
@@ -83,20 +84,6 @@ const summaryCards: Array<{
     iconBg: "bg-purple-100",
     iconColor: "text-purple-700",
   },
-];
-
-// ============================================================
-// NAVIGATION
-// ============================================================
-
-const navigationItems = [
-  { label: "Dashboard", icon: LayoutDashboard, active: true },
-  { label: "Route Management", icon: Route, active: false },
-  { label: "Fare Management", icon: Receipt, active: false },
-  { label: "Post Management", icon: FileText, active: false },
-  { label: "Reports", icon: Flag, active: false },
-  { label: "User Management", icon: Users, active: false },
-  { label: "Settings", icon: Settings, active: false },
 ];
 
 // ============================================================
@@ -324,132 +311,20 @@ export default function Dashboard() {
     <div className="min-h-screen bg-[#F4F8FC] text-slate-800">
       {/* SIDEBAR */}
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] flex-col bg-[#102E4D] text-white md:flex">
-        <div className="flex h-[105px] items-center border-b border-white/10 px-7">
-          <div>
-            <img
-              src={qrouteWhiteLogo}
-              alt="QRoute Logo"
-              className="h-auto w-[150px] object-contain"
-            />
-
-            <p className="mt-0.5 text-xs tracking-wide text-blue-200">
-              ADMINISTRATION
-            </p>
-          </div>
-        </div>
-
-        <div className="px-5 pt-8">
-          <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[2px] text-slate-400">
-            Main Menu
-          </p>
-
-          <nav className="space-y-1.5">
-            {navigationItems.map((item) => {
-              const Icon = item.icon;
-
-              const destination =
-                getAdminNavigationDestination(item.label);
-
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  disabled={!destination}
-                  title={
-                    destination
-                      ? undefined
-                      : `${item.label} is unavailable in the current system.`
-                  }
-                  onClick={() =>
-                    destination && navigate(destination)
-                  }
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
-                    item.active
-                      ? "bg-[#CFD5DB] font-semibold text-[#102E4D]"
-                      : destination
-                        ? "text-slate-200 hover:bg-white/10 hover:text-white"
-                        : "cursor-not-allowed text-slate-400"
-                  }`}
-                >
-                  <Icon size={19} strokeWidth={1.8} />
-
-                  <span>{item.label}</span>
-
-                  {!destination && (
-                    <span className="ml-auto text-[10px]">
-                      Unavailable
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* SIDEBAR BOTTOM */}
-
-        <div className="mt-auto p-5">
-          <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-200 text-[#102E4D]">
-                <Users size={20} />
-              </div>
-
-              <div>
-                <p className="text-sm font-semibold">
-                  Admin Panel
-                </p>
-
-                <p className="text-xs text-slate-300">
-                  System management
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate("/admin/base")}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/20 px-4 py-3 text-sm font-medium transition hover:bg-white/10"
-          >
-            <MapPinned size={17} />
-            Preview of the System
-          </button>
-
-          <button
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => void handleLogout()}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <LogOut size={17} />
-
-            {isLoggingOut ? "Signing Out..." : "Sign Out"}
-          </button>
-
-          {logoutError && (
-            <p
-              role="alert"
-              className="mt-2 text-center text-xs text-red-300"
-            >
-              {logoutError}
-            </p>
-          )}
-        </div>
-      </aside>
+      <AdminSidebar
+        activeLabel="Dashboard"
+        onLogout={() => void handleLogout()}
+        isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
+      />
 
       {/* MAIN CONTENT */}
 
-      <main className="min-h-screen md:ml-[250px]">
+      <main className="min-h-screen ml-[64px] sm:ml-[72px] lg:ml-[250px]">
         {/* HEADER */}
 
         <header className="sticky top-0 z-20 flex min-h-[86px] items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur sm:px-8 lg:px-10">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#102E4D] text-white md:hidden">
-              <Menu size={21} />
-            </div>
-
             <div>
               <h2 className="text-xl font-bold tracking-tight text-[#102E4D] sm:text-2xl">
                 Dashboard
@@ -468,26 +343,14 @@ export default function Dashboard() {
 
             <div className="hidden h-9 w-px bg-slate-200 sm:block" />
 
-            <div className="flex items-center gap-2.5">
-              <AccountAvatar
-                account={account}
-                className="h-10 w-10 bg-[#DCE9F7] font-bold text-[#102E4D]"
-                iconSize={20}
-              />
-
-              <div className="hidden text-left sm:block">
-                <p className="text-sm font-semibold text-slate-800">
-                  {adminDisplayName}
-                </p>
-
-                <p
-                  className="max-w-[180px] truncate text-xs text-slate-500"
-                  title={adminEmail}
-                >
-                  {adminEmail}
-                </p>
-              </div>
-            </div>
+            <AdminProfileMenu
+              account={account}
+              name={adminDisplayName}
+              email={adminEmail}
+              onLogout={() => void handleLogout()}
+              isLoggingOut={isLoggingOut}
+              logoutError={logoutError}
+            />
           </div>
         </header>
 
@@ -502,9 +365,6 @@ export default function Dashboard() {
                 Welcome back, {adminDisplayName}!
               </h3>
 
-              <p className="mt-2 text-sm text-slate-500">
-                Here&apos;s an overview of your QRoute system.
-              </p>
             </div>
           </section>
 

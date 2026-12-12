@@ -1,48 +1,126 @@
 import type { Coordinates } from "@/components/transit-map/useTransitMap";
 
+export interface CurrentLocationFix {
+  coordinates: Coordinates;
+  accuracy: number;
+  heading: number | null;
+  speed: number | null;
+  timestamp: number;
+}
+
+export type CurrentLocationFailureKind =
+  | "denied"
+  | "unavailable"
+  | "error";
+
+export interface CurrentLocationFailure {
+  kind: CurrentLocationFailureKind;
+  message: string;
+}
+
+type LocationSuccessHandler = (fix: CurrentLocationFix) => void;
+type LocationErrorHandler = (failure: CurrentLocationFailure) => void;
+
 const locationOptions: PositionOptions = {
   enableHighAccuracy: true,
   timeout: 20000,
   maximumAge: 0,
 };
 
-function getLocationErrorMessage(error: GeolocationPositionError): string {
+function getLocationFailure(
+  error: GeolocationPositionError,
+): CurrentLocationFailure {
   switch (error.code) {
     case error.PERMISSION_DENIED:
-      return "Location permission denied. Enable it in your browser settings.";
+      return {
+        kind: "denied",
+        message:
+          "Location permission is denied. Enable location access in your browser's site settings, then try again.",
+      };
+
     case error.POSITION_UNAVAILABLE:
-      return "Your current location is unavailable.";
+      return {
+        kind: "unavailable",
+        message:
+          "Your current location is unavailable. Check your device's location services and try again.",
+      };
+
     case error.TIMEOUT:
-      return "Location request timed out. Please try again.";
+      return {
+        kind: "unavailable",
+        message:
+          "Locating your device timed out. Check your location services and try again.",
+      };
+
     default:
-      return "Unable to determine your current location.";
+      return {
+        kind: "error",
+        message: "Unable to determine your current location. Please try again.",
+      };
   }
 }
 
-export function createCurrentLocationRequester(
-  geolocation: Pick<Geolocation, "getCurrentPosition"> | null
-): () => Promise<Coordinates> {
-  let inFlight: Promise<Coordinates> | null = null;
+export function createCurrentLocationWatcher(
+  geolocation:
+    | Pick<Geolocation, "watchPosition" | "clearWatch">
+    | null,
+) {
+  let watchId: number | null = null;
 
-  return () => {
+  const stop = (): void => {
+    if (watchId !== null && geolocation) {
+      geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+  };
+
+  const start = (
+    onSuccess: LocationSuccessHandler,
+    onError: LocationErrorHandler,
+  ): void => {
+    stop();
+
     if (!geolocation) {
-      return Promise.reject(
-        new Error("Your browser does not support location access.")
-      );
+      onError({
+        kind: "unavailable",
+        message: "Your browser does not support location access.",
+      });
+      return;
     }
 
-    if (inFlight) return inFlight;
-
-    inFlight = new Promise<Coordinates>((resolve, reject) => {
-      geolocation.getCurrentPosition(
-        ({ coords }) => resolve([coords.latitude, coords.longitude]),
-        (error) => reject(new Error(getLocationErrorMessage(error))),
-        locationOptions
+    try {
+      watchId = geolocation.watchPosition(
+        ({ coords, timestamp }) => {
+          onSuccess({
+            coordinates: [coords.latitude, coords.longitude],
+            accuracy: coords.accuracy,
+            heading: Number.isFinite(coords.heading)
+              ? coords.heading
+              : null,
+            speed: Number.isFinite(coords.speed)
+              ? coords.speed
+              : null,
+            timestamp,
+          });
+        },
+        (error) => {
+          onError(getLocationFailure(error));
+        },
+        locationOptions,
       );
-    }).finally(() => {
-      inFlight = null;
-    });
+    } catch (cause: unknown) {
+      onError({
+        kind: "error",
+        message:
+          cause instanceof Error
+            ? cause.message
+            : "Unable to start location tracking.",
+      });
+    }
+  };
 
-    return inFlight;
+  return {
+    start,
+    stop,
   };
 }

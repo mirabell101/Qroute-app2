@@ -4,7 +4,9 @@ import type { Coordinates } from "./useTransitMap";
 
 export function moveToCurrentLocation(
   map: Pick<LeafletMap, "flyTo">,
-  position: Coordinates
+  position: Coordinates,
 ): void {
-  map.flyTo(position, 16);
+  map.flyTo(position, 16, {
+    duration: 0.6,
+  });
 }

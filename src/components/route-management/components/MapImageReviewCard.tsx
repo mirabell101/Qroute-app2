@@ -115,11 +115,10 @@ export function MapImageReviewCard({
 
         {isPending && !canApprove && (
           <p className="border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-500">
-            This photo cannot be approved until its parent location or proposal is eligible. Remaining pending photographs are automatically approved with an approved parent submission.
+            This photo cannot be approved until its parent location or proposal is eligible. It will remain pending until an administrator reviews it individually; approving the parent location or proposal does not approve the photograph.
           </p>
         )}
       </div>
     </article>
   );
 }
-

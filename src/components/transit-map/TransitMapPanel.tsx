@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import {
   Accessibility,
+  Flag,
   GraduationCap,
   UserRound,
   Users,
@@ -25,6 +26,8 @@ import type {
 
 import { useSavedItems } from "@/components/saved/savedItemsStore";
 
+import { MapReportDialog } from "./MapReportDialog";
+import type { MapReportDialogTarget } from "./mapReports";
 import { stopTypeLabel } from "./useTransitMap";
 import type { TransitMapController } from "./useTransitMap";
 
@@ -88,22 +91,22 @@ function createSuggestedJourneyName(
 }
 
 /**
- * Displays all approved public photographs belonging to
- * one specific terminal or stop.
- *
- * Terminal and stop photographs are deliberately rendered
- * in separate gallery sections.
+ * Displays approved public photographs belonging to one specific
+ * terminal or stop. The currently selected location may also show
+ * a Report action when it has no approved photographs yet.
  */
 function PlacePhotoGallery({
   placeName,
   images,
   onOpenGallery,
+  onReport,
 }: {
   placeName: string;
   images: SelectedMapImage[];
   onOpenGallery: () => void;
+  onReport?: () => void;
 }) {
-  if (images.length === 0) {
+  if (images.length === 0 && !onReport) {
     return null;
   }
 
@@ -117,52 +120,72 @@ function PlacePhotoGallery({
       className="mt-3"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-gray-800">
-          {placeName}
-        </h3>
-        <span className="text-[10px] text-gray-400">
-          {images.length} approved {images.length === 1 ? "photo" : "photos"}
-        </span>
-      </div>
+        <div className="min-w-0">
+          <h3 className="truncate text-xs font-semibold text-gray-800">
+            {placeName}
+          </h3>
+          <p className="text-[10px] text-gray-400">
+            {images.length} approved {images.length === 1 ? "photo" : "photos"}
+          </p>
+        </div>
 
-      <div
-        className={`grid gap-2 ${previewImages.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
-        role="group"
-        aria-label={`Community photo previews of ${placeName}`}
-      >
-        {previewImages.map((image, index) => (
-          <figure
-            key={image.id}
-            className="min-w-0 overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+        {onReport && (
+          <button
+            type="button"
+            onClick={onReport}
+            aria-label={`Report ${placeName}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-[10px] font-semibold text-gray-700 transition hover:border-[#0f2a47] hover:bg-blue-50 hover:text-[#0f2a47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12395A]"
           >
-            <button
-              type="button"
-              onClick={onOpenGallery}
-              aria-label={`See all ${images.length} photos of ${placeName}`}
-              className="group relative block w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#12395A]"
-            >
-              <img
-                src={image.url}
-                alt={
-                  image.caption?.trim()
-                    ? `${placeName}: ${image.caption.trim()}`
-                    : `Photo ${index + 1} of ${placeName}`
-                }
-                loading="lazy"
-                className="aspect-[4/3] w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-              />
-
-              <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-semibold text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-                See photos
-              </span>
-            </button>
-
-            <figcaption className="truncate border-t border-gray-100 px-2 py-1.5 text-[10px] text-gray-600">
-              {image.caption?.trim() || `Community photo ${index + 1}`}
-            </figcaption>
-          </figure>
-        ))}
+            <Flag aria-hidden="true" className="h-3 w-3" />
+            Report
+          </button>
+        )}
       </div>
+
+      {images.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-gray-200 px-3 py-2 text-[10px] text-gray-500">
+          No approved community photos yet.
+        </p>
+      ) : (
+        <div
+          className={`grid gap-2 ${previewImages.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
+          role="group"
+          aria-label={`Community photo previews of ${placeName}`}
+        >
+          {previewImages.map((image, index) => (
+            <figure
+              key={image.id}
+              className="min-w-0 overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+            >
+              <button
+                type="button"
+                onClick={onOpenGallery}
+                aria-label={`See all ${images.length} photos of ${placeName}`}
+                className="group relative block w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#12395A]"
+              >
+                <img
+                  src={image.url}
+                  alt={
+                    image.caption?.trim()
+                      ? `${placeName}: ${image.caption.trim()}`
+                      : `Photo ${index + 1} of ${placeName}`
+                  }
+                  loading="lazy"
+                  className="aspect-[4/3] w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-semibold text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                  See photos
+                </span>
+              </button>
+
+              <figcaption className="truncate border-t border-gray-100 px-2 py-1.5 text-[10px] text-gray-600">
+                {image.caption?.trim() || `Community photo ${index + 1}`}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -226,8 +249,20 @@ export function TransitMapPanel({
   // LOGIN PROMPT STATE
   // ==========================================================
 
+  // Bookmark and report sign-in prompts are intentionally separate:
+  // their messages and entry points describe different actions.
   const [showLoginPrompt, setShowLoginPrompt] =
     useState(false);
+
+  const [showReportLoginPrompt, setShowReportLoginPrompt] =
+    useState(false);
+
+  // ==========================================================
+  // MAP REPORT DIALOG STATE
+  // ==========================================================
+
+  const [reportDialogTarget, setReportDialogTarget] =
+    useState<MapReportDialogTarget | null>(null);
 
   // ==========================================================
   // SELECTED PHOTO GALLERY COLLECTION
@@ -412,6 +447,95 @@ export function TransitMapPanel({
     currentBoardingPhotoKey,
     currentDestinationPhotoKey,
   ]);
+
+  // Render the active place's gallery immediately, even during the
+  // interval before the photo-selection event updates gallery history.
+  // Matching entries also receive the latest active place name.
+  const activeSelectedPlaceKey = photoPlaceKey(selectedPlace);
+  const photoGalleryEntriesForRender = photoGalleryEntries.map((entry) =>
+    photoPlaceKey(entry.place) === activeSelectedPlaceKey && selectedPlace
+      ? {
+          ...entry,
+          place: {
+            kind: selectedPlace.kind,
+            ref_id: selectedPlace.ref_id,
+            name: selectedPlace.name,
+          },
+        }
+      : entry,
+  );
+
+  if (
+    selectedPlace &&
+    !photoGalleryEntriesForRender.some(
+      (entry) => photoPlaceKey(entry.place) === activeSelectedPlaceKey,
+    )
+  ) {
+    photoGalleryEntriesForRender.push({
+      place: {
+        kind: selectedPlace.kind,
+        ref_id: selectedPlace.ref_id,
+        name: selectedPlace.name,
+      },
+      source: "endpoint",
+    });
+  }
+
+  // ==========================================================
+  // MAP REPORT ACTIONS
+  // ==========================================================
+
+  const openMapReport = (target: MapReportDialogTarget) => {
+    if (!userId) {
+      setShowReportLoginPrompt(true);
+      return;
+    }
+
+    setShowReportLoginPrompt(false);
+    setReportDialogTarget(target);
+  };
+
+  const openPlaceReport = (place: PhotoGalleryPlace) => {
+    // Every displayed gallery has its own Report action. Always build
+    // the target from that gallery's place rather than selectedPlace,
+    // because photo history can contain several different locations.
+    // Only associate the currently selected route when its ordered stop
+    // list contains this exact stop/terminal and route ID.
+    let contextRouteId: number | null = null;
+
+    if (selectedRoute && !routeStopsLoading) {
+      const belongsToSelectedRoute = selectedRouteStops.some(
+        (stop) =>
+          stop.kind === place.kind &&
+          stop.ref_id === place.ref_id &&
+          stop.route_id === selectedRoute.id,
+      );
+
+      if (belongsToSelectedRoute) {
+        contextRouteId = selectedRoute.id;
+      }
+    }
+
+    openMapReport({
+      targetType: place.kind,
+      targetId: place.ref_id,
+      targetName: place.name,
+      contextRouteId,
+    });
+  };
+
+  const openSelectedRouteReport = () => {
+    if (!selectedRoute) {
+      return;
+    }
+
+    openMapReport({
+      targetType: "route",
+      targetId: selectedRoute.id,
+      targetName: selectedRoute.name,
+      contextRouteId: null,
+    });
+  };
 
   // ==========================================================
   // JOURNEY ENDPOINTS
@@ -796,7 +920,7 @@ export function TransitMapPanel({
           {/* SELECTED LOCATION PHOTO GALLERIES                */}
           {/* ------------------------------------------------ */}
 
-          {photoGalleryEntries.map(({ place }) => (
+          {photoGalleryEntriesForRender.map(({ place }) => (
             <PlacePhotoGallery
               key={`${place.kind}-${place.ref_id}`}
               placeName={place.name}
@@ -808,6 +932,7 @@ export function TransitMapPanel({
                   state: { placeName: place.name },
                 })
               }
+              onReport={() => openPlaceReport(place)}
             />
           ))}
 
@@ -941,9 +1066,21 @@ export function TransitMapPanel({
             )}
           </div>
 
-          <h2 className="mt-3 text-base font-semibold text-gray-900">
-            {selectedRoute.name}
-          </h2>
+          <div className="mt-3 flex items-start justify-between gap-3">
+            <h2 className="min-w-0 flex-1 break-words text-base font-semibold text-gray-900">
+              {selectedRoute.name}
+            </h2>
+
+            <button
+              type="button"
+              onClick={openSelectedRouteReport}
+              aria-label={`Report route ${selectedRoute.name}`}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-[10px] font-semibold text-gray-700 transition hover:border-[#0f2a47] hover:bg-blue-50 hover:text-[#0f2a47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12395A]"
+            >
+              <Flag aria-hidden="true" className="h-3 w-3" />
+              Report
+            </button>
+          </div>
 
           <p className="mt-2 text-[11px] text-gray-500">
             Origin: {originName}
@@ -1082,7 +1219,7 @@ export function TransitMapPanel({
                     rules.
                   </p>
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3">
                     {fareCards.map((card) => {
                       const Icon =
                         card.category === "regular"
@@ -1097,9 +1234,9 @@ export function TransitMapPanel({
                         <article
                           key={card.category}
                           aria-label={`${card.label} fare`}
-                          className="min-w-0 rounded-lg border border-gray-200 bg-white p-2"
+                          className="min-w-0 rounded-lg border border-gray-200 bg-white p-3"
                         >
-                          <h4 className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-800">
+                          <h4 className="flex items-center gap-2 text-xs font-semibold text-gray-800">
                             <Icon
                               aria-hidden="true"
                               className="h-4 w-4 shrink-0 text-blue-700"
@@ -1128,7 +1265,7 @@ export function TransitMapPanel({
                                     option.amounts.map((amount) => (
                                       <p
                                         key={amount.label || "fare"}
-                                        className="text-[11px] font-semibold text-gray-900"
+                                        className="text-[13px] font-semibold text-gray-900"
                                       >
                                         {amount.label && (
                                           <span className="font-normal text-gray-500">
@@ -1425,7 +1562,18 @@ export function TransitMapPanel({
       )}
 
       {/* ================================================== */}
-      {/* LOGIN PROMPT */}
+      {/* MAP REPORT DIALOG */}
+      {/* ================================================== */}
+
+      {reportDialogTarget && (
+        <MapReportDialog
+          target={reportDialogTarget}
+          onClose={() => setReportDialogTarget(null)}
+        />
+      )}
+
+      {/* ================================================== */}
+      {/* BOOKMARK LOGIN PROMPT */}
       {/* ================================================== */}
 
       {showLoginPrompt && (
@@ -1452,6 +1600,51 @@ export function TransitMapPanel({
               <button
                 type="button"
                 onClick={() => setShowLoginPrompt(false)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/login")}
+                className="rounded-lg bg-[#0f2a47] px-4 py-2 text-sm font-medium text-white hover:bg-[#183b60]"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================== */}
+      {/* REPORT LOGIN PROMPT */}
+      {/* ================================================== */}
+
+      {showReportLoginPrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="report-login-title"
+          className="fixed inset-0 z-[5200] flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+            <h2
+              id="report-login-title"
+              className="text-lg font-semibold text-gray-900"
+            >
+              Sign in to report map information
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-600">
+              Sign in or create an account to report incorrect stop,
+              terminal, or route information.
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReportLoginPrompt(false)}
                 className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100"
               >
                 Cancel

@@ -56,7 +56,7 @@ export default function VehicleFilterBar({
   return (
     <div
       className="
-        ml-[8px] flex h-[52px] flex-nowrap items-center gap-[5px]
+        ml-0 flex h-[44px] shrink-0 flex-nowrap items-center gap-[6px]
         sm:ml-[12px] sm:gap-[7px]
         lg:ml-[35px] lg:gap-[10px]
       "
@@ -77,8 +77,9 @@ export default function VehicleFilterBar({
             title={`Show ${vehicle.name} locations only`}
             onClick={() => onSelect?.(vehicle.id)}
             className={`
-              group flex h-[52px] w-[52px] shrink-0 items-center justify-center
-              gap-[6px] rounded-full border bg-white px-2 font-medium
+              group flex h-[44px] w-[44px] shrink-0 items-center justify-center
+              gap-[6px] rounded-full border bg-white px-0 font-medium
+              lg:px-2
               shadow-[0_2px_8px_rgba(0,0,0,0.15)]
               transition-all duration-200
               hover:-translate-y-0.5 hover:bg-[#eaf5fb]
@@ -86,7 +87,7 @@ export default function VehicleFilterBar({
               disabled:cursor-not-allowed disabled:opacity-50
               disabled:hover:translate-y-0 disabled:hover:bg-white
               disabled:hover:shadow-[0_2px_8px_rgba(0,0,0,0.15)]
-              sm:w-[70px] md:w-[90px] lg:w-[105px]
+              lg:w-[105px]
               ${isActive ? "ring-2 ring-offset-1" : "border-gray-300"}
             `}
             style={
@@ -101,7 +102,7 @@ export default function VehicleFilterBar({
             }
           >
             <Icon size={18} strokeWidth={2} aria-hidden="true" />
-            <span className="text-[12px] sm:text-[13px]">{displayLabel}</span>
+            <span className="hidden text-[13px] lg:inline">{displayLabel}</span>
           </button>
         );
       })}
@@ -113,15 +114,15 @@ export default function VehicleFilterBar({
         aria-label="Clear vehicle filters"
         title="Clear vehicle filters"
         className="
-          inline-flex h-[40px] shrink-0 items-center justify-center gap-1.5
-          rounded-full border border-gray-300 bg-white px-3 text-[11px]
+          inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center gap-1.5
+          rounded-full border border-gray-300 bg-white px-0 text-[11px] lg:w-auto lg:px-3
           font-semibold text-gray-600 shadow-[0_2px_8px_rgba(0,0,0,0.12)]
           transition-colors hover:bg-gray-100
           disabled:cursor-not-allowed disabled:opacity-40
         "
       >
         <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
-        <span>Clear filters</span>
+        <span className="hidden lg:inline">Clear filters</span>
       </button>
     </div>
   );

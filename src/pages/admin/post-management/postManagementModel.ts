@@ -1,8 +1,15 @@
+
 export type PostVisibility = "Visible" | "Hidden";
+
+export type PostManagementStatus =
+  | "Visible"
+  | "Hidden"
+  | "Deleted";
 
 export interface PostVisibilityRecord {
   id: string;
   is_hidden: boolean;
+  is_deleted?: boolean;
 }
 
 export interface PostManagementPost extends PostVisibilityRecord {
@@ -17,7 +24,7 @@ export interface PostManagementPost extends PostVisibilityRecord {
 export interface PostManagementFilters {
   searchTerm: string;
   transportFilter: string;
-  statusFilter: "All" | PostVisibility;
+  statusFilter: "All" | PostManagementStatus;
 }
 
 export function getPostVisibility(post: {
@@ -26,17 +33,64 @@ export function getPostVisibility(post: {
   return post.is_hidden === true ? "Hidden" : "Visible";
 }
 
-export function applyPostVisibility<T extends PostVisibilityRecord>(
+export function getPostManagementStatus(post: {
+  is_hidden?: boolean;
+  is_deleted?: boolean;
+}): PostManagementStatus {
+  if (post.is_deleted === true) {
+    return "Deleted";
+  }
+
+  return getPostVisibility(post);
+}
+
+export function applyPostVisibility<
+  T extends PostVisibilityRecord,
+>(
   posts: T[],
   postId: string,
   isHidden: boolean,
 ): T[] {
   return posts.map((post) =>
-    post.id === postId ? { ...post, is_hidden: isHidden } : post,
+    post.id === postId && post.is_deleted !== true
+      ? { ...post, is_hidden: isHidden }
+      : post,
   );
 }
 
-export function filterCommunityPosts<T extends PostManagementPost>(
+export function applyPostSoftDeletion<
+  T extends PostVisibilityRecord,
+>(
+  posts: T[],
+  postId: string,
+): T[] {
+  return posts.map((post) =>
+    post.id === postId
+      ? { ...post, is_deleted: true }
+      : post,
+  );
+}
+
+export function applyPostReinstatement<
+  T extends PostVisibilityRecord,
+>(
+  posts: T[],
+  postId: string,
+): T[] {
+  return posts.map((post) =>
+    post.id === postId
+      ? {
+          ...post,
+          is_deleted: false,
+          is_hidden: false,
+        }
+      : post,
+  );
+}
+
+export function filterCommunityPosts<
+  T extends PostManagementPost,
+>(
   posts: T[],
   filters: PostManagementFilters,
 ): T[] {
@@ -44,6 +98,7 @@ export function filterCommunityPosts<T extends PostManagementPost>(
 
   return posts.filter((post) => {
     const route = `${post.start_name} ${post.destination_name}`;
+
     const matchesSearch = [
       route,
       post.author_display_name,
@@ -53,12 +108,14 @@ export function filterCommunityPosts<T extends PostManagementPost>(
     ].some((value) => value.toLowerCase().includes(search));
 
     const transportType = post.transport_type ?? "Unknown";
+
     const matchesTransport =
       filters.transportFilter === "All" ||
       transportType === filters.transportFilter;
+
     const matchesStatus =
       filters.statusFilter === "All" ||
-      getPostVisibility(post) === filters.statusFilter;
+      getPostManagementStatus(post) === filters.statusFilter;
 
     return matchesSearch && matchesTransport && matchesStatus;
   });

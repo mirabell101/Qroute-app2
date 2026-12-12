@@ -1,0 +1,69 @@
+--- a/src/pages/admin/reports/reports.tsx
++++ b/src/pages/admin/reports/reports.tsx
+@@ -7,5 +7,7 @@
+ import AccountAvatar from "@/components/account/AccountAvatar";
+ 
+ import AdminNotificationBell from "@/components/admin/AdminNotificationBell";
++
++import AdminMapReportPreview from "@/components/admin/AdminMapReportPreview";
+ 
+ import { useAccountProfile } from "@/components/account/accountProfileStore";
+@@ -106,6 +106,6 @@
+-  const targetLabel =
+-    report.targetType.charAt(0).toUpperCase() +
+-    report.targetType.slice(1);
+-
+-  return `${targetLabel} #${report.targetId}`;
++  return report.targetType === "route"
++    ? "Reported route"
++    : report.targetType === "terminal"
++      ? "Reported terminal"
++      : "Reported stop";
+ }
+@@ -1434,5 +1434,5 @@
+                             </p>
+                             <p className="mt-1 text-xs capitalize text-slate-400">
+-                              {report.targetType} #{report.targetId}
++                              {report.targetType} report
+                             </p>
+                           </td>
+@@ -2032,5 +2032,5 @@
+                   </p>
+                   <p className="mt-1 text-xs capitalize text-slate-500">
+-                    {selectedMapReport.targetType} #{selectedMapReport.targetId}
++                    {selectedMapReport.targetType} report
+                   </p>
+                   <p className="mt-2 text-sm font-medium text-orange-800">
+@@ -2060,17 +2060,3 @@
+                   </p>
+                 </div>
+-                <div className="rounded-xl bg-[#F4F8FC] p-4">
+-                  <p className="text-xs text-slate-500">Target ID</p>
+-                  <p className="mt-1 font-semibold text-[#102E4D]">
+-                    {selectedMapReport.targetId}
+-                  </p>
+-                </div>
+-                <div className="rounded-xl bg-[#F4F8FC] p-4">
+-                  <p className="text-xs text-slate-500">Context route</p>
+-                  <p className="mt-1 font-semibold text-[#102E4D]">
+-                    {selectedMapReport.contextRouteId !== null
+-                      ? `Route #${selectedMapReport.contextRouteId}`
+-                      : "Not provided"}
+-                  </p>
+-                </div>
+               </div>
+@@ -2095,11 +2081,5 @@
+-              {/* Target snapshot captured when the report was submitted */}
+-              <div>
+-                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+-                  Reported target snapshot
+-                </p>
+-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
+-                  {JSON.stringify(selectedMapReport.targetSnapshot, null, 2)}
+-                </pre>
+-              </div>
++              {/* Route reports show their route map and ordered locations.
++                  Stop/terminal reports show only the reported point. */}
++              <AdminMapReportPreview report={selectedMapReport} />
+ 
+               {/* Review metadata for completed reports */}

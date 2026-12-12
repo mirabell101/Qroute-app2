@@ -1,54 +1,3 @@
-export type AdminUserRole = "registered_user" | "admin";
-
-export type AdminUserRestrictionAction =
-  | "mute"
-  | "unmute"
-  | "ban_temporary"
-  | "ban_permanent"
-  | "unban";
-
-export type AdminUserManagementStatus =
-  | "all"
-  | "active"
-  | "muted"
-  | "banned"
-  | "deleted";
-
-export interface AdminUserRecord {
-  id: string;
-  displayName: string;
-  email: string | null;
-  /** Internal search support only. Never render this in User Management. */
-  searchUsername: string | null;
-  createdAt: string;
-  role: AdminUserRole;
-  isDeleted: boolean;
-  profilePhotoUrl: string | null;
-  isBanned: boolean;
-  isMuted: boolean;
-  isPermanentBan: boolean;
-  banExpiresAt: string | null;
-  muteExpiresAt: string | null;
-  banReason: string | null;
-  muteReason: string | null;
-  authBanSynced: boolean;
-}
-
-export interface AdminUsersPageRequest {
-  page?: number;
-  pageSize?: number;
-  search?: string;
-  status?: AdminUserManagementStatus;
-}
-
-export interface AdminUsersPage {
-  users: AdminUserRecord[];
-  totalCount: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-}
-
 export interface AdminRecentActivityItem {
   id: string;
   actionKey: string;
@@ -70,65 +19,57 @@ export interface AdminSummary {
   recentActivity: AdminRecentActivityItem[] | null;
 }
 
-export type AdminTransitModerationStatus = "pending" | "approved" | "rejected";
-export type AdminRouteChangeProposalType =
-  | "insert_point"
-  | "extend_route"
-  | "combined"
-  | "remove_points";
-export type AdminRouteChangeProposalStatus =
-  | "pending"
-  | "approved"
-  | "rejected"
-  | "conflicted"
-  | "withdrawn";
-
-export interface AdminRoutePointRecord {
+export interface AdminRoutePoint {
   id: number;
   name: string;
   latitude: number;
   longitude: number;
-  is_approved: boolean;
-  moderation_status: AdminTransitModerationStatus;
+  is_approved: boolean | null;
+  moderation_status?: "pending" | "approved" | "rejected";
 }
 
-export interface AdminRouteStopRecord {
+export interface AdminRouteStop {
   id: number;
   route_id: number;
   stop_order: number;
   terminal_id: number | null;
   stop_id: number | null;
-  terminals: AdminRoutePointRecord | null;
+  terminals: AdminRoutePoint | null;
   stops:
-    | (AdminRoutePointRecord & {
+    | (AdminRoutePoint & {
         description: string | null;
-        stop_type: "road_stop" | "train_station";
+        stop_type: "road_stop" | "train_station" | null;
       })
     | null;
 }
 
 export interface AdminRouteRecord {
   id: number;
+  created_at: string;
   name: string;
   transport_type_id: number;
   is_active: boolean;
   is_approved: boolean;
   is_banned: boolean;
   is_deleted: boolean;
-  moderation_status: AdminTransitModerationStatus;
-  moderation_note: string | null;
-  transport_types: { name: string; color: string } | null;
+  moderation_status: "pending" | "approved" | "rejected";
+  moderation_note?: string | null;
+  transport_types: {
+    name: string;
+    color: string;
+  } | null;
   transport_variants: {
     id: number;
     code: string;
     name: string;
     fare_model: "distance" | "matrix";
   } | null;
-  route_stops: AdminRouteStopRecord[];
+  route_stops: AdminRouteStop[];
 }
 
 export interface AdminTransitPointRecord {
   id: number;
+  created_at: string;
   name: string;
   description?: string | null;
   stop_type?: "road_stop" | "train_station" | null;
@@ -139,10 +80,92 @@ export interface AdminTransitPointRecord {
   is_approved: boolean | null;
   is_banned: boolean | null;
   is_deleted: boolean | null;
-  moderation_status: AdminTransitModerationStatus;
+  moderation_status: "pending" | "approved" | "rejected";
   moderation_note: string | null;
-  transport_types: { name: string; color: string } | null;
+  transport_types: {
+    name: string;
+    color: string;
+  } | null;
 }
+
+export interface AdminTransportTypeRecord {
+  id: number;
+  created_at: string;
+  name: string;
+  color: string;
+}
+
+
+export interface AdminCommunityPostRecord {
+  id: string;
+
+  author_id: string;
+  author_display_name: string;
+
+  title: string;
+  content: string;
+
+  start_name: string;
+  start_latitude: number;
+  start_longitude: number;
+
+  destination_name: string;
+  destination_latitude: number;
+  destination_longitude: number;
+
+  transport_type_id: number | null;
+  transport_type: string | null;
+
+  photo_paths: string[];
+
+  is_hidden: boolean;
+  is_deleted: boolean;
+  created_at: string;
+
+  comment_count: number;
+  upvotes: number;
+  downvotes: number;
+}
+
+export interface AdminRouteStopPayload {
+  kind: "terminal" | "stop";
+  id: number;
+}
+
+export interface AdminRouteUpdatePayload {
+  name?: string;
+  transportTypeId?: number;
+  variantId?: number;
+  moderationStatus?: "pending" | "approved" | "rejected";
+  moderationNote?: string | null;
+  isActive?: boolean;
+  stops?: AdminRouteStopPayload[];
+}
+
+export type RouteManagementEntityType = "route" | "stop" | "terminal";
+
+export interface AdminRouteManagementData {
+  routes: AdminRouteRecord[];
+  stops: AdminTransitPointRecord[];
+  terminals: AdminTransitPointRecord[];
+  transportTypes: AdminTransportTypeRecord[];
+  routeChangeProposals: AdminRouteChangeProposalRecord[];
+}
+
+export type AdminRouteChangeProposalType =
+  | "insert_point"
+  | "extend_route"
+  | "combined"
+  | "remove_points";
+
+export type AdminRouteChangeProposalStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "conflicted"
+  | "withdrawn";
+
+export type AdminRouteChangeProposalAction = "approve" | "reject";
 
 export interface AdminRouteChangeProposalPointRecord {
   proposal_id: number;
@@ -180,33 +203,131 @@ export interface AdminRouteChangeProposalRecord {
   applied_at: string | null;
   created_at: string;
   updated_at: string;
+  proposal_group?: AdminRouteChangeProposalGroupSummary | null;
   route_change_proposal_points: AdminRouteChangeProposalPointRecord[];
 }
 
-export interface AdminTransportTypeRecord {
+export interface AdminRouteChangeProposalGroupMemberSummary {
+  proposal_id: number;
+  contributor_display_name: string;
+  contributor_remarks: string | null;
+  created_at: string;
+}
+
+export interface AdminRouteChangeProposalGroupSummary {
   id: number;
-  name: string;
-  color: string;
+  route_id: number;
+  application_proposal_id: number;
+  latest_proposal_id: number;
+  status: "pending";
+  member_count: number;
+  members: AdminRouteChangeProposalGroupMemberSummary[];
 }
 
-export interface AdminRouteManagementData {
-  routes: AdminRouteRecord[];
-  /** Pending proposal-owned stops are excluded from this standalone list. */
-  stops: AdminTransitPointRecord[];
-  /** Pending proposal-owned terminals are excluded from this standalone list. */
-  terminals: AdminTransitPointRecord[];
-  transportTypes: AdminTransportTypeRecord[];
-  routeChangeProposals: AdminRouteChangeProposalRecord[];
+export interface AdminRouteChangeProposalModerationResult {
+  proposalId: number;
+  routeId: number;
+  proposalType: AdminRouteChangeProposalType;
+  status: "approved" | "rejected" | "conflicted";
+  moderationNote: string | null;
+  appliedAt: string | null;
+  synchronization: Record<string, unknown> | null;
 }
 
-export interface AdminUserRestrictionResult {
-  userId: string;
-  action: AdminUserRestrictionAction;
+export type AdminMapImageModerationStatus = "pending" | "approved" | "rejected";
+
+export type AdminMapImageLocationType = "stop" | "terminal";
+
+export type AdminMapImageModerationAction = "approve" | "reject";
+
+export interface AdminMapImage {
+  id: number;
+  terminalId: number | null;
+  stopId: number | null;
+  caption: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  isApproved: boolean;
+  moderationStatus: AdminMapImageModerationStatus;
+  moderationNote: string | null;
+  moderatedBy: string | null;
+  moderatedAt: string | null;
+  isBanned: boolean;
+  isDeleted: boolean;
+  proposalId: number | null;
+  proposalStopOrder: number | null;
+  imageUrl: string | null;
+}
+
+export type AdminUserRole = "registered_user" | "admin";
+
+export type AdminUserRestrictionAction =
+  | "mute"
+  | "unmute"
+  | "ban_temporary"
+  | "ban_permanent"
+  | "unban";
+
+export type AdminUserManagementStatus =
+  | "all"
+  | "active"
+  | "muted"
+  | "banned"
+  | "deleted";
+
+export type AdminUserPageSize = 10 | 25 | 50 | 100;
+
+export interface AdminUserRecord {
+  id: string;
+  email: string | null;
+  displayName: string;
+  searchUsername: string | null;
+  createdAt: string;
+  role: AdminUserRole;
+  isDeleted: boolean;
+  profilePhotoUrl: string | null;
   isBanned: boolean;
   isMuted: boolean;
   isPermanentBan: boolean;
   banExpiresAt: string | null;
   muteExpiresAt: string | null;
+  banReason: string | null;
+  muteReason: string | null;
+  authBanSynced: boolean;
+}
+
+export interface AdminUsersPageRequest {
+  page?: number;
+  pageSize?: AdminUserPageSize;
+  search?: string;
+  status?: AdminUserManagementStatus;
+}
+
+export interface AdminUsersPage {
+  users: AdminUserRecord[];
+  totalCount: number;
+  page: number;
+  pageSize: AdminUserPageSize;
+  totalPages: number;
+}
+
+export interface AdminUserRestrictionPayload {
+  action: AdminUserRestrictionAction;
+  durationSeconds?: number | null;
+  reason?: string;
+}
+
+export interface AdminUserRestrictionResult {
+  userId: string;
+  action: AdminUserRestrictionAction;
+
+  isBanned: boolean;
+  isMuted: boolean;
+  isPermanentBan: boolean;
+
+  banExpiresAt: string | null;
+  muteExpiresAt: string | null;
+
   isEffectivelyBanned: boolean;
   isEffectivelyMuted: boolean;
 }
@@ -235,32 +356,92 @@ export interface AdminReportRecord {
   date: string;
   status: "Pending" | "Reviewed" | "Dismissed";
   description: string;
+  reportedUserProfilePhotoUrl: string | null;
+  reportedUserGoogleProfilePhotoUrl: string | null;
 }
 
-export interface AdminReportStatusUpdateResult {
-  updatedReportIds: number[];
-  targetType: "post" | "comment" | "user";
-  targetId: string | null;
-}
-
-export interface AdminCommunityPostRecord {
+export interface AdminNotificationRecord {
   id: string;
-  author_id: string;
-  author_display_name: string;
+  postId: string;
+  reportId: number | null;
   title: string;
-  content: string;
-  start_name: string;
-  start_latitude: number;
-  start_longitude: number;
-  destination_name: string;
-  destination_latitude: number;
-  destination_longitude: number;
-  transport_type_id: number | null;
-  transport_type: string | null;
-  photo_paths: string[];
-  is_hidden: boolean;
-  created_at: string;
-  comment_count: number;
-  upvotes: number;
-  downvotes: number;
+  message: string;
+  createdAt: string;
+  isRead: boolean;
+}
+
+export interface AdminNotificationList {
+  notifications: AdminNotificationRecord[];
+  unreadCount: number;
+}
+
+export type AdminMapReportStatus =
+  | "Pending"
+  | "Reviewed"
+  | "Dismissed";
+
+export type AdminMapReportTargetType =
+  | "terminal"
+  | "stop"
+  | "route";
+
+export interface AdminMapReportRecord {
+  id: number;
+  reporterId: string | null;
+  reporterDisplayName: string | null;
+  targetType: AdminMapReportTargetType;
+  targetId: number;
+  terminalId: number | null;
+  stopId: number | null;
+  routeId: number | null;
+  contextRouteId: number | null;
+  reason: string;
+  description: string | null;
+  targetSnapshot: Record<string, unknown>;
+  status: AdminMapReportStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  adminNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Available action for the exact target associated with a Map Report. */
+export type AdminMapReportTargetAction = "archive" | "reinstate";
+
+/** One immutable target-management action recorded for a Map Report. */
+export interface AdminMapReportTargetActionHistoryRecord {
+  actionId: string;
+  action: AdminMapReportTargetAction;
+  adminUserId: string;
+  adminDisplayName: string;
+  adminNote: string;
+  performedAt: string;
+  notificationRecipientCount: number;
+}
+
+/** Live target lifecycle state and report-linked action history. */
+export interface AdminMapReportTargetManagementState {
+  reportId: number;
+  reportStatus: AdminMapReportStatus;
+  targetType: AdminMapReportTargetType;
+  targetId: number;
+  targetName: string | null;
+  targetExists: boolean;
+  isArchived: boolean | null;
+  availableAction: AdminMapReportTargetAction | null;
+  canConfirm: boolean;
+  actionHistory: AdminMapReportTargetActionHistoryRecord[];
+}
+
+/** Result returned after a successful transactional target action. */
+export interface AdminMapReportTargetActionResult {
+  actionId: string;
+  reportId: number;
+  targetType: AdminMapReportTargetType;
+  targetId: number;
+  action: AdminMapReportTargetAction;
+  performedAt: string;
+  notificationRecipientCount: number;
+  canConfirm: true;
 }

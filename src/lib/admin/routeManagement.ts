@@ -1,16 +1,19 @@
 import { requestRouteManagement } from "./request";
 import {
+  isAdminRouteChangeProposalGroupModerationResult,
+  isAdminRouteChangeProposalModerationResult,
   isAdminRouteChangeProposalRecord,
   isAdminRouteRecord,
-  isAdminRouteChangeProposalModerationResult,
   isAdminTransitPointRecord,
   isAdminTransportTypeRecord,
   isPositiveInteger,
   isRecord,
+  normalizeAdminRouteChangeProposalGroupModerationResult,
   normalizeAdminRouteChangeProposalModerationResult,
 } from "./validation";
 import type {
   AdminRouteChangeProposalAction,
+  AdminRouteChangeProposalGroupModerationResult,
   AdminRouteChangeProposalModerationResult,
   AdminRouteManagementData,
   AdminTransitPointRecord,
@@ -27,6 +30,7 @@ export async function getRouteManagementData(
   }
 
   const records = payload.records;
+
   if (
     !Array.isArray(records.routes) ||
     !records.routes.every(isAdminRouteRecord) ||
@@ -62,25 +66,34 @@ export async function moderateRouteManagementRecord(
     throw new Error("A valid record ID is required.");
   }
 
-  if (moderationNote !== undefined && moderationNote.length > 500) {
+  if (
+    moderationNote !== undefined &&
+    (typeof moderationNote !== "string" || moderationNote.length > 500)
+  ) {
     throw new Error("Moderation notes cannot exceed 500 characters.");
   }
 
-  await requestRouteManagement(`/moderation/${entityType}/${id}`, expectedUserId, {
-    method: "POST",
-    body: {
-      action,
-      ...(moderationNote ? { moderation_note: moderationNote } : {}),
+  await requestRouteManagement(
+    `/moderation/${entityType}/${id}`,
+    expectedUserId,
+    {
+      method: "POST",
+      body: {
+        action,
+        ...(moderationNote !== undefined && moderationNote.length > 0
+          ? { moderation_note: moderationNote }
+          : {}),
+      },
     },
-  });
+  );
 }
 
 /**
  * Moderates an existing-route modification proposal. Kept separate from the
  * ordinary route/stop/terminal contribution moderation endpoint.
  *
- * The database RPC currently returns snake_case JSON keys. The client adapter
- * normalizes them into the established camelCase frontend result contract.
+ * The database RPC returns snake_case JSON keys. The client adapter normalizes
+ * them into the established camelCase frontend result contract.
  */
 export async function moderateRouteChangeProposal(
   expectedUserId: string,
@@ -103,17 +116,85 @@ export async function moderateRouteChangeProposal(
     throw new Error("Moderation notes cannot exceed 500 characters.");
   }
 
-  const payload = await requestRouteManagement(`/proposals/${proposalId}/moderation`, expectedUserId, {
-    method: "POST",
-    body: {
-      action,
-      ...(moderationNote !== undefined ? { moderation_note: moderationNote } : {}),
+  const payload = await requestRouteManagement(
+    `/proposals/${proposalId}/moderation`,
+    expectedUserId,
+    {
+      method: "POST",
+      body: {
+        action,
+        ...(moderationNote !== undefined
+          ? { moderation_note: moderationNote }
+          : {}),
+      },
     },
-  });
+  );
 
-  const result = normalizeAdminRouteChangeProposalModerationResult(payload.result);
+  const result = normalizeAdminRouteChangeProposalModerationResult(
+    payload.result,
+  );
+
   if (!result || !isAdminRouteChangeProposalModerationResult(result)) {
-    throw new Error("Route Management returned an invalid proposal moderation result.");
+    throw new Error(
+      "Route Management returned an invalid proposal moderation result.",
+    );
+  }
+
+  return result;
+}
+
+/**
+ * Applies one shared moderation decision to every member of a structural
+ * route-change proposal group. The database applies the stable candidate once.
+ * Each contributor's original proposal and associated photographs remain
+ * separate records; this endpoint changes the structural group decision only.
+ */
+export async function moderateRouteChangeProposalGroup(
+  expectedUserId: string,
+  groupId: number,
+  action: AdminRouteChangeProposalAction,
+  moderationNote?: string,
+): Promise<AdminRouteChangeProposalGroupModerationResult> {
+  if (!isPositiveInteger(groupId)) {
+    throw new Error("A valid route-change proposal group ID is required.");
+  }
+
+  if (action !== "approve" && action !== "reject") {
+    throw new Error("A valid proposal-group moderation action is required.");
+  }
+
+  if (
+    moderationNote !== undefined &&
+    (typeof moderationNote !== "string" || moderationNote.length > 500)
+  ) {
+    throw new Error("Moderation notes cannot exceed 500 characters.");
+  }
+
+  const payload = await requestRouteManagement(
+    `/proposal-groups/${groupId}/moderation`,
+    expectedUserId,
+    {
+      method: "POST",
+      body: {
+        action,
+        ...(moderationNote !== undefined
+          ? { moderation_note: moderationNote }
+          : {}),
+      },
+    },
+  );
+
+  const result = normalizeAdminRouteChangeProposalGroupModerationResult(
+    payload.result,
+  );
+
+  if (
+    !result ||
+    !isAdminRouteChangeProposalGroupModerationResult(result)
+  ) {
+    throw new Error(
+      "Route Management returned an invalid proposal-group moderation result.",
+    );
   }
 
   return result;

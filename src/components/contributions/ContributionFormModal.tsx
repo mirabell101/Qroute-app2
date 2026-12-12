@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import { MapPin } from "lucide-react";
+import { AlertCircle, MapPin } from "lucide-react";
 
 import ContributionMap from "@/components/contributions/ContributionMap";
 import RouteSequencePanel from "@/components/contributions/RouteSequencePanel";
@@ -119,6 +119,7 @@ interface ContributionFormModalActions {
   onTerminalPhotosChange: (files: File[]) => void;
   onRemoveTerminalPhoto: (index: number) => void;
   onSubmit: () => void;
+  onDismissError: () => void;
 }
 
 interface ContributionFormModalProps {
@@ -263,15 +264,6 @@ export default function ContributionFormModal({
             ×
           </button>
         </div>
-
-        {state.formError && (
-          <p
-            role="alert"
-            className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-          >
-            {state.formError}
-          </p>
-        )}
 
         <div className="space-y-5">
           <div>
@@ -1140,6 +1132,62 @@ export default function ContributionFormModal({
             </div>
           </div>
         )}
+        {state.formError && (
+            <div
+              className="fixed inset-0 z-[8000] flex items-center justify-center bg-black/55 p-4"
+              onClick={actions.onDismissError}
+            >
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="contribution-error-title"
+                aria-describedby="contribution-error-message"
+                className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+                    <AlertCircle size={21} />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <h3
+                      id="contribution-error-title"
+                      className="text-base font-semibold text-gray-900"
+                    >
+                      Unable to continue
+                    </h3>
+
+                    <p
+                      id="contribution-error-message"
+                      className="mt-2 text-sm leading-relaxed text-gray-600"
+                    >
+                      {state.formError}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Dismiss error"
+                    onClick={actions.onDismissError}
+                    className="rounded-full px-2 py-1 text-xl leading-none text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="mt-5 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={actions.onDismissError}
+                    className="rounded-lg bg-[#12395A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1b4b6f]"
+                  >
+                    Okay
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
       </section>
     </div>
   );

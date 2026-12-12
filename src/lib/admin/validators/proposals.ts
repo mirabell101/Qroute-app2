@@ -1,4 +1,5 @@
 import type {
+  AdminRouteChangeProposalGroupModerationResult,
   AdminRouteChangeProposalModerationResult,
   AdminRouteChangeProposalPointRecord,
   AdminRouteChangeProposalRecord,
@@ -191,6 +192,60 @@ export function normalizeAdminRouteChangeProposalModerationResult(
   };
 
   return isAdminRouteChangeProposalModerationResult(normalized)
+    ? normalized
+    : null;
+}
+
+export function isAdminRouteChangeProposalGroupModerationResult(
+  value: unknown,
+): value is AdminRouteChangeProposalGroupModerationResult {
+  return (
+    isRecord(value) &&
+    isPositiveInteger(value.groupId) &&
+    isPositiveInteger(value.routeId) &&
+    (value.status === "approved" ||
+      value.status === "rejected" ||
+      value.status === "conflicted") &&
+    isNullableString(value.moderationNote) &&
+    isPositiveInteger(value.applicationProposalId) &&
+    isPositiveInteger(value.latestProposalId) &&
+    Array.isArray(value.proposalIds) &&
+    value.proposalIds.length >= 2 &&
+    value.proposalIds.every(isPositiveInteger) &&
+    new Set(value.proposalIds).size === value.proposalIds.length &&
+    value.proposalIds.includes(value.applicationProposalId) &&
+    value.proposalIds.includes(value.latestProposalId) &&
+    value.memberCount === value.proposalIds.length &&
+    (value.appliedAt === null || isValidDateString(value.appliedAt)) &&
+    isValidDateString(value.moderatedAt)
+  );
+}
+
+export function normalizeAdminRouteChangeProposalGroupModerationResult(
+  value: unknown,
+): AdminRouteChangeProposalGroupModerationResult | null {
+  if (isAdminRouteChangeProposalGroupModerationResult(value)) {
+    return value;
+  }
+
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const normalized: unknown = {
+    groupId: value.group_id,
+    routeId: value.route_id,
+    status: value.status,
+    moderationNote: value.moderation_note,
+    applicationProposalId: value.application_proposal_id,
+    latestProposalId: value.latest_proposal_id,
+    proposalIds: value.proposal_ids,
+    memberCount: value.member_count,
+    appliedAt: value.applied_at,
+    moderatedAt: value.moderated_at,
+  };
+
+  return isAdminRouteChangeProposalGroupModerationResult(normalized)
     ? normalized
     : null;
 }

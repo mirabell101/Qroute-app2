@@ -1,4 +1,5 @@
 
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -14,6 +15,7 @@ import { getLegacyProfilePhotoFile } from "@/lib/legacyAccountPhoto";
 
 interface ProfileProps {
   currentUserId: string;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
@@ -347,187 +349,219 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
   // ============================================================
 
   return (
-    <main className="min-h-screen bg-white px-10 py-8">
-      {/* HEADER */}
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => {
-            window.location.href = "/home";
-          }}
-          className="text-sm font-medium text-gray-600 transition-colors hover:text-black"
-        >
-          ← Back
-        </button>
+    <main className="min-h-screen bg-[#F5F8FC] px-4 py-6 sm:px-8 lg:px-12">
+      <div className="mx-auto max-w-[1050px]">
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="text-sm font-medium text-gray-600 transition-colors hover:text-black"
-        >
-          Log Out
-        </button>
-      </div>
+{/* TOP NAVIGATION (maximized screens only) */}
+        <div className="hidden lg:fixed lg:left-[80px] lg:top-[64px] lg:z-20 lg:block">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = "/home";
+            }}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
+          >
+            <ArrowLeft size={18} />
+            Back to Home
+          </button>
+        </div>
 
-      {/* PROFILE */}
-      <div className="mx-auto mt-16 flex w-full max-w-[500px] flex-col items-center">
-        {/* PROFILE PICTURE */}
-        <AccountAvatar
-          account={currentAccount}
-          className="h-[130px] w-[130px] border border-[#d9d9d9] bg-[#eeeeee]"
-          iconSize={75}
-        />
+        {/* PAGE INTRODUCTION */}
+        <div className="mt-2 mb-7 lg:mt-12">
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#6355F5]">
+            Account Settings
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#12395A] sm:text-4xl">
+            My Profile
+          </h1>
+          <p className="mt-2 text-sm text-gray-500">
+            Manage your personal information and account security.
+          </p>
+        </div>
 
-        {/* ACCOUNT INFORMATION */}
-        <h1 className="mt-6 text-[24px] font-semibold text-black">
-          {currentAccount.displayName ||
-            currentAccount.username ||
-            currentAccount.email}
-        </h1>
+        {/* PROFILE OVERVIEW */}
+        <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="h-28 bg-gradient-to-r from-[#12395A] to-[#315D85]" />
 
-        <p className="mt-1 text-[13px] text-gray-500">
-          {currentAccount.email}
-        </p>
+          <div className="px-5 pb-6 sm:px-8">
+            <div className="-mt-14 flex flex-col items-center gap-4 sm:flex-row sm:items-end">
+              <div className="rounded-full border-4 border-white bg-white shadow-md">
+                <AccountAvatar
+                  account={currentAccount}
+                  className="h-28 w-28 border border-gray-200 bg-[#eeeeee]"
+                  iconSize={65}
+                />
+              </div>
 
-        {/* POINTS AND BADGES */}
-        <section className="mt-8 w-full rounded-xl border border-gray-200 bg-white p-5 shadow-[0_2px_8px_rgba(0,0,0,0.05)]">
-          <h2 className="text-base font-semibold text-gray-900">
-            Points and Badges
-          </h2>
+              <div className="min-w-0 flex-1 pb-1 text-center sm:text-left">
+                <h2 className="break-words text-xl font-bold text-[#12395A]">
+                  {currentAccount.displayName ||
+                    currentAccount.username ||
+                    currentAccount.email}
+                </h2>
+                <p className="mt-1 break-all text-sm text-gray-500">
+                  {currentAccount.email}
+                </p>
+              </div>
 
-          <div className="mt-4 rounded-lg bg-[#f4f2ff] p-4">
-            <p className="text-sm font-medium text-gray-600">
-              Total QPoints
-            </p>
+              <div className="pb-1">
+                <input
+                  id="profile-photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={handleProfilePhotoChange}
+                  disabled={profileInitializationPending || uploadingPhoto}
+                />
 
-            <p className="mt-1 text-sm font-medium text-[#6355F5]">
-              Not available yet
-            </p>
-          </div>
-
-          <div className="mt-5">
-            <h3 className="text-sm font-semibold text-gray-900">
-              Earned Badges
-            </h3>
-
-            <p className="mt-3 text-sm text-gray-500">
-              Not available yet
-            </p>
+                <label
+                  htmlFor="profile-photo"
+                  aria-disabled={profileInitializationPending || uploadingPhoto}
+                  className={`inline-flex items-center justify-center rounded-lg bg-[#6355F5] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition ${
+                    profileInitializationPending || uploadingPhoto
+                      ? "cursor-not-allowed opacity-60"
+                      : "cursor-pointer hover:bg-[#5547E8]"
+                  }`}
+                >
+                  {profileInitializationPending
+                    ? "Preparing Profile..."
+                    : uploadingPhoto
+                      ? "Uploading Photo..."
+                      : "Change Photo"}
+                </label>
+              </div>
+            </div>
           </div>
         </section>
 
         {/* STATUS MESSAGE */}
         {message && (
-          <p
+          <div
             role="status"
-            className={`mt-4 max-w-full text-center text-sm ${
+            className={`mt-5 rounded-xl border px-4 py-3 text-sm ${
               messageType === "success"
-                ? "text-green-600"
-                : "text-red-600"
+                ? "border-green-200 bg-green-50 text-green-700"
+                : "border-red-200 bg-red-50 text-red-700"
             }`}
           >
             {message}
-          </p>
+          </div>
         )}
 
-        {/* CHANGE PHOTO */}
-        <input
-          id="profile-photo"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="hidden"
-          onChange={handleProfilePhotoChange}
-          disabled={profileInitializationPending || uploadingPhoto}
-        />
-
-        <label
-          htmlFor="profile-photo"
-          aria-disabled={profileInitializationPending || uploadingPhoto}
-          className={`mt-6 rounded-[6px] bg-[#6355F5] px-6 py-2.5 text-[12px] font-medium text-white transition-colors ${
-            profileInitializationPending || uploadingPhoto
-              ? "cursor-not-allowed opacity-60"
-              : "cursor-pointer hover:bg-[#5547E8]"
-          }`}
-        >
-          {profileInitializationPending
-            ? "Preparing Profile..."
-            : uploadingPhoto
-              ? "Uploading Photo..."
-              : "Change Photo"}
-        </label>
-
-        {/* EDIT USERNAME */}
-        <section className="mt-8 w-full border-t border-gray-200 pt-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-gray-900">
-              Username
+        {/* ACCOUNT INFORMATION */}
+        <section className="mt-7 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-6">
+            <h2 className="text-lg font-bold text-[#12395A]">
+              Account Information
             </h2>
-
-            {!editingUsername && (
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername(currentAccount.username ?? "");
-                  setEditingUsername(true);
-                  setMessage("");
-                }}
-                className="text-sm font-medium text-[#6355F5] hover:underline"
-              >
-                Edit
-              </button>
-            )}
+            <p className="mt-1 text-sm text-gray-500">
+              Your basic account details.
+            </p>
           </div>
 
-          {editingUsername ? (
-            <div className="mt-3 space-y-3">
-              <input
-                type="text"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                maxLength={30}
-                autoComplete="username"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
-                placeholder="Enter username"
-              />
+          {/* EMAIL */}
+          <div className="border-b border-gray-100 pb-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+              Email Address
+            </p>
+            <p className="mt-2 break-all text-sm font-medium text-gray-800">
+              {currentAccount.email}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              Your registered email address.
+            </p>
+          </div>
 
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleUsernameSave()}
-                  disabled={savingUsername}
-                  className="rounded-md bg-[#6355F5] px-4 py-2 text-sm font-medium text-white hover:bg-[#5547E8]"
-                >
-                  {savingUsername ? "Saving..." : "Save Username"}
-                </button>
+          {/* USERNAME */}
+          <div className="pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                  Username
+                </p>
+                {!editingUsername && (
+                  <p className="mt-2 text-sm font-medium text-gray-800">
+                    {currentAccount.username ?? "Not set"}
+                  </p>
+                )}
+              </div>
 
+              {!editingUsername && (
                 <button
                   type="button"
                   onClick={() => {
                     setUsername(currentAccount.username ?? "");
-                    setEditingUsername(false);
+                    setEditingUsername(true);
                     setMessage("");
                   }}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  className="rounded-lg border border-[#6355F5]/30 px-4 py-2 text-sm font-semibold text-[#6355F5] transition hover:bg-[#6355F5]/5"
                 >
-                  Cancel
+                  Edit Username
                 </button>
-              </div>
+              )}
             </div>
-          ) : (
-            <p className="mt-2 text-sm text-gray-600">
-              {currentAccount.username ?? "Not set"}
-            </p>
-          )}
+
+            {editingUsername && (
+              <div className="mt-4 space-y-3">
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  maxLength={30}
+                  autoComplete="username"
+                  className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm text-gray-800 outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
+                  placeholder="Enter username"
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleUsernameSave()}
+                    disabled={savingUsername}
+                    className="rounded-lg bg-[#6355F5] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5547E8] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {savingUsername ? "Saving..." : "Save Changes"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUsername(currentAccount.username ?? "");
+                      setEditingUsername(false);
+                      setMessage("");
+                    }}
+                    className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* CHANGE PASSWORD */}
-        <section className="mt-6 w-full border-t border-gray-200 pt-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-gray-900">
-              Password
+        {/* ACCOUNT SECURITY */}
+        <section className="mt-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-lg font-bold text-[#12395A]">
+              Account Security
             </h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Keep your account secure by updating your password.
+            </p>
+          </div>
 
-            {!changingPassword && (
+          {!changingPassword ? (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#F5F8FC] p-4">
+              <div>
+                <p className="text-sm font-semibold text-gray-800">
+                  Password
+                </p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Update your password to protect your account.
+                </p>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
@@ -537,15 +571,13 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
                   setConfirmPassword("");
                   setMessage("");
                 }}
-                className="text-sm font-medium text-[#6355F5] hover:underline"
+                className="rounded-lg border border-[#6355F5]/30 bg-white px-4 py-2 text-sm font-semibold text-[#6355F5] transition hover:bg-[#6355F5]/5"
               >
                 Change Password
               </button>
-            )}
-          </div>
-
-          {changingPassword && (
-            <div className="mt-3 space-y-3">
+            </div>
+          ) : (
+            <div className="space-y-4">
               <input
                 type="password"
                 value={currentPassword}
@@ -553,7 +585,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
                   setCurrentPassword(event.target.value)
                 }
                 autoComplete="current-password"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
                 placeholder="Current password"
               />
 
@@ -564,7 +596,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
                   setNewPassword(event.target.value)
                 }
                 autoComplete="new-password"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
                 placeholder="New password"
               />
 
@@ -575,7 +607,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
                   setConfirmPassword(event.target.value)
                 }
                 autoComplete="new-password"
-                className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-[#6355F5]"
+                className="h-11 w-full rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm outline-none transition focus:border-[#6355F5] focus:bg-white focus:ring-2 focus:ring-[#6355F5]/10"
                 placeholder="Confirm new password"
               />
 
@@ -589,7 +621,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
                   type="button"
                   onClick={() => void handlePasswordSave()}
                   disabled={savingPassword}
-                  className="rounded-md bg-[#6355F5] px-4 py-2 text-sm font-medium text-white hover:bg-[#5547E8]"
+                  className="rounded-lg bg-[#6355F5] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5547E8] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {savingPassword ? "Saving..." : "Save Password"}
                 </button>
@@ -603,7 +635,7 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
                     setConfirmPassword("");
                     setMessage("");
                   }}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  className="rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
                 >
                   Cancel
                 </button>
@@ -611,6 +643,24 @@ function Profile({ currentUserId, onLogout }: ProfileProps) {
             </div>
           )}
         </section>
+
+        {/* FOOTER */}
+        <p className="py-8 text-center text-xs text-gray-400">
+          QRoute Account Settings
+        </p>
+{/* BACK TO HOME (below the content, smaller screens only) */}
+        <div className="flex justify-center pb-10 lg:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = "/home";
+            }}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#12395A] transition hover:bg-white"
+          >
+            <ArrowLeft size={18} />
+            Back to Home
+          </button>
+        </div>
       </div>
     </main>
   );

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import qrouteLogo from "@/assets/logoboi.png";
+import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
 import appLogo from "@/assets/APP VER (1).png";
 // ============================================================
 // RESPONSE TYPES
@@ -32,6 +33,54 @@ interface LoginApiResponse {
     user?: {
         id?: unknown;
     } | null;
+}
+// ============================================================
+// GOOGLE POPUP WINDOW HELPERS
+// ============================================================
+/**
+ * Builds window.open() features that place the popup in the center
+ * of the screen the current window is on (multi-monitor aware).
+ */
+function getCenteredPopupFeatures(width: number, height: number): string {
+    const screenInfo = window.screen as Screen & {
+        availLeft?: number;
+        availTop?: number;
+    };
+    const areaLeft = screenInfo.availLeft ?? 0;
+    const areaTop = screenInfo.availTop ?? 0;
+    const areaWidth = screenInfo.availWidth || window.innerWidth;
+    const areaHeight = screenInfo.availHeight || window.innerHeight;
+    const popupWidth = Math.min(width, areaWidth);
+    const popupHeight = Math.min(height, areaHeight);
+    const left = Math.max(areaLeft, Math.round(areaLeft + (areaWidth - popupWidth) / 2));
+    const top = Math.max(areaTop, Math.round(areaTop + (areaHeight - popupHeight) / 2));
+    return `popup=yes,width=${popupWidth},height=${popupHeight},left=${left},top=${top},resizable=yes,scrollbars=yes`;
+}
+/**
+ * Shows a styled "connecting" screen in the popup while the Google URL
+ * is being prepared, instead of a blank white window.
+ */
+function writePopupPlaceholder(popup: Window, logoUrl: string): void {
+    try {
+        popup.document.title = "Connecting to Google…";
+        popup.document.body.innerHTML = `
+<style>
+  html,body{height:100%;margin:0}
+  body{display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:linear-gradient(#eaf5fb,#fff);color:#12395A}
+  .card{width:min(360px,calc(100vw - 32px));background:#fff;border-radius:16px;overflow:hidden;text-align:center;box-shadow:0 8px 30px rgba(18,57,90,.12)}
+  .b{background:#12395A;padding:24px 32px}
+  .b img{height:48px;width:auto;max-width:100%;object-fit:contain}
+  .c{padding:32px 32px 40px}
+  .s{width:44px;height:44px;margin:0 auto 20px;border:4px solid rgba(18,57,90,.12);border-top-color:#12395A;border-radius:50%;animation:r .8s linear infinite}
+  h1{font-size:20px;margin:0 0 8px}
+  p{font-size:14px;margin:0;color:#6b7280}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style>
+<div class="card"><div class="b"><img src="${logoUrl}" alt="QRoute"></div><div class="c"><div class="s"></div><h1>Connecting to Google…</h1><p>Please wait a moment.</p></div></div>`;
+    }
+    catch {
+        // The placeholder is cosmetic only; ignore if the browser blocks it.
+    }
 }
 // ============================================================
 // SESSION HELPERS
@@ -541,7 +590,10 @@ function Login() {
         try {
             // Open the popup synchronously inside the user interaction
             // so the browser does not block it as an unsolicited popup.
-            popup = window.open("about:blank", "qroute-google-signin", "popup=yes,width=520,height=700,resizable=yes,scrollbars=yes");
+            popup = window.open("about:blank", "qroute-google-signin", getCenteredPopupFeatures(520, 700));
+            if (popup) {
+                writePopupPlaceholder(popup, new URL(qrouteWhiteLogo, window.location.href).href);
+            }
             if (!popup) {
                 throw new Error("Your browser blocked the Google sign-in window. Please allow pop-ups for QRoute and try again.");
             }
@@ -603,15 +655,15 @@ function Login() {
     // ==========================================================
     // UI
     // ==========================================================
-    return (<main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-white px-4">
+    return (<main className="relative flex min-h-screen w-full items-center justify-center overflow-x-hidden bg-white px-4 py-4 sm:py-6">
 
          {/* TOP-LEFT LOGO */}
 
-         <img src={qrouteLogo} alt="Qroute" className="absolute left-15 top-10 h-auto w-[160px] object-contain"/>
+         <img src={qrouteLogo} alt="Qroute" className="absolute left-15 top-10 hidden h-auto w-[160px] object-contain lg:block"/>
 
          {/* LOGIN CARD */}
 
-         <div className="w-full max-w-[450px] rounded-[6px] border border-[#e1e1e1] bg-white px-10 py-7 shadow-[0_1px_6px_rgba(0,0,0,0.08)]">
+         <div className="mx-auto w-full max-w-[380px] rounded-[6px] border border-[#e1e1e1] bg-white px-4 py-5 shadow-[0_1px_6px_rgba(0,0,0,0.08)] sm:max-w-[450px] sm:px-10 sm:py-7">
 
             {/* HEADER */}
 

@@ -2,7 +2,7 @@
 import type { Session, User } from "@supabase/supabase-js";
 
 import { supabase } from "./supabase";
-
+import { API_BASE_URL } from "./api";
 // ============================================================
 // TYPES
 // ============================================================
@@ -38,7 +38,7 @@ interface JwtClaims {
   session_id?: unknown;
   amr?: unknown;
 }
-
+const ACCOUNT_RESTRICTION_CHECK_INTERVAL_MS = 30_000;
 const INITIAL_SNAPSHOT: SessionSnapshot = {
   status: "initializing",
   purpose: null,
@@ -228,6 +228,88 @@ function hasRecoveryAuthenticationMethod(
   });
 }
 
+
+class AccountRestrictedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AccountRestrictedError";
+  }
+}
+
+function isPlainRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function isDefinitiveAuthRejection(
+  error: unknown,
+): boolean {
+  if (!isPlainRecord(error)) {
+    return false;
+  }
+
+  return error.status === 401 || error.status === 403;
+}
+
+/**
+ * Checks QRoute's authoritative account access state.
+ *
+ * The backend independently verifies the token and checks
+ * the user's effective mute and ban restrictions.
+ */
+async function verifyQRouteAccountAccess(
+  accessToken: string,
+  expectedUserId: string,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/auth/session/status`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+
+  const rawResult: unknown = await response
+    .json()
+    .catch(() => null);
+
+  const result = isPlainRecord(rawResult)
+    ? rawResult
+    : null;
+
+  if (
+    response.status === 403 &&
+    result?.code === "ACCOUNT_RESTRICTED"
+  ) {
+    throw new AccountRestrictedError(
+      typeof result.message === "string"
+        ? result.message
+        : "Your account is currently restricted.",
+    );
+  }
+
+  if (
+    !response.ok ||
+    result?.success !== true ||
+    result.userId !== expectedUserId
+  ) {
+    throw new Error(
+      typeof result?.message === "string"
+        ? result.message
+        : "Unable to verify your QRoute account access.",
+    );
+  }
+}
+
 // ============================================================
 // IDENTITY COMPARISON
 // ============================================================
@@ -270,7 +352,11 @@ export function subscribeSessionState(
     listeners.delete(listener);
   };
 }
+let restrictionMonitorInterval:
+  | ReturnType<typeof setInterval>
+  | null = null;
 
+let restrictionCheckInFlight = false;
 // ============================================================
 // SESSION IDENTITY
 // ============================================================
@@ -427,7 +513,16 @@ function validateSession(
         ) {
           return;
         }
+      if (error instanceof AccountRestrictedError) {
+        validationRequests.delete(identity.generation);
 
+        await signOutRestrictedSession(
+          identity,
+          lifecycle,
+        );
+
+        return;
+      }
         const latestSession = activeSession;
 
         /**
@@ -454,26 +549,82 @@ function validateSession(
         // 2. HANDLE AUTHENTICATION FAILURE
         // ----------------------------------------------------
 
-        if (
-          error ||
-          !user ||
-          user.id !== identity.userId
-        ) {
-          validationRequests.delete(identity.generation);
+      if (
+        error ||
+        !user ||
+        user.id !== identity.userId
+      ) {
+        validationRequests.delete(identity.generation);
 
-          publish({
-            status: "error",
-            purpose,
+        if (
+          !user ||
+          user.id !== identity.userId ||
+          isDefinitiveAuthRejection(error)
+        ) {
+          await signOutRestrictedSession(
             identity,
-            user: null,
-            error:
-              error?.message ??
-              "The authenticated account could not be verified.",
-          });
+            lifecycle,
+          );
 
           return;
         }
 
+        publish({
+          status: "error",
+          purpose,
+          identity,
+          user: null,
+          error:
+            error?.message ??
+            "The authenticated account could not be verified.",
+        });
+
+        return;
+      }
+// ----------------------------------------------------
+// 3. VERIFY QROUTE ACCOUNT RESTRICTIONS
+// ----------------------------------------------------
+
+/**
+ * Password recovery is deliberately excluded.
+ *
+ * A restricted user may still need to recover or
+ * change their password, but cannot enter QRoute's
+ * normal authenticated application.
+ */
+if (purpose === "authenticated") {
+  await verifyQRouteAccountAccess(
+    session.access_token,
+    identity.userId,
+  );
+
+  // Reject stale account-status responses.
+  if (
+    lifecycle !== lifecycleCounter ||
+    !identityMatches(identity) ||
+    validationRequests.get(identity.generation) !== requestId
+  ) {
+    return;
+  }
+
+  // A newer access token may have arrived while the
+  // account restriction request was running.
+  const latestSession = activeSession;
+
+  if (
+    latestSession &&
+    latestSession.access_token !== session.access_token
+  ) {
+    validateSession(
+      latestSession,
+      identity,
+      activePurpose ?? purpose,
+      lifecycle,
+    );
+
+    return;
+  }
+}
         // ----------------------------------------------------
         // 3. PUBLISH VERIFIED AUTHENTICATION
         // ----------------------------------------------------
@@ -564,6 +715,96 @@ function clearSession(): void {
     user: null,
     error: null,
   });
+}
+
+/**
+ * Ends the exact currently restricted local session.
+ *
+ * It does not sign out a replacement session if the
+ * active identity changes during the operation.
+ */
+async function signOutRestrictedSession(
+  expectedIdentity: SessionIdentity,
+  lifecycle: number,
+): Promise<void> {
+  if (
+    lifecycle !== lifecycleCounter ||
+    !identityMatches(expectedIdentity)
+  ) {
+    return;
+  }
+
+  try {
+    await supabase.auth.signOut({
+      scope: "local",
+    });
+  } catch (error: unknown) {
+    console.error(
+      "[auth] Restricted session sign-out encountered an error:",
+      error instanceof Error
+        ? error.message
+        : error,
+    );
+  }
+
+  // Supabase normally emits SIGNED_OUT and clearSession()
+  // handles it. This is a fallback if the subscription
+  // did not clear the exact same identity.
+  if (
+    lifecycle === lifecycleCounter &&
+    identityMatches(expectedIdentity)
+  ) {
+    clearSession();
+  }
+}
+
+/**
+ * Periodically verifies the currently authenticated
+ * session against QRoute's moderation state.
+ *
+ * This handles an administrator applying a restriction
+ * while a user is already logged in.
+ */
+async function checkActiveSessionRestriction(): Promise<void> {
+  if (restrictionCheckInFlight) {
+    return;
+  }
+
+  const identity = activeIdentity;
+  const session = activeSession;
+  const lifecycle = lifecycleCounter;
+
+  if (
+    !identity ||
+    !session ||
+    activePurpose !== "authenticated" ||
+    snapshot.status !== "authenticated" ||
+    snapshot.purpose !== "authenticated"
+  ) {
+    return;
+  }
+
+  restrictionCheckInFlight = true;
+
+  try {
+    await verifyQRouteAccountAccess(
+      session.access_token,
+      identity.userId,
+    );
+  } catch (error: unknown) {
+    if (error instanceof AccountRestrictedError) {
+      await signOutRestrictedSession(
+        identity,
+        lifecycle,
+      );
+    }
+
+    // Temporary network or backend failures do not
+    // automatically sign out the user. Protected
+    // backend requests remain guarded by requireAuth.
+  } finally {
+    restrictionCheckInFlight = false;
+  }
 }
 
 function handleAuthStateChange(
@@ -791,6 +1032,16 @@ export function startSessionCoordinator(): () => void {
     );
 
     authSubscription = subscription;
+    restrictionMonitorInterval = setInterval(
+  () => {
+    void checkActiveSessionRestriction();
+  },
+  ACCOUNT_RESTRICTION_CHECK_INTERVAL_MS,
+);
+if (restrictionMonitorInterval !== null) {
+  clearInterval(restrictionMonitorInterval);
+  restrictionMonitorInterval = null;
+}
   }
 
   let released = false;

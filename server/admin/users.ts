@@ -28,6 +28,29 @@ const permanentAuthBanDuration = "876000h";
 const allowedAdminUserPageSizes = [10, 25, 50, 100] as const;
 const defaultAdminUserPageSize = 25;
 
+/**
+ * Actions that can be applied directly from a Community Report.
+ * Unmute and unban remain exclusive to User Management.
+ */
+export type AdminCommunityReportRestrictionAction =
+  | "mute"
+  | "ban_temporary"
+  | "ban_permanent";
+
+/**
+ * Supabase's generated database types may not yet include the report-specific
+ * wrapper RPC. This narrow signature keeps the call typed without weakening
+ * the rest of the Supabase client.
+ */
+type AdminRestrictionRpc = (
+  this: SupabaseClient,
+  functionName: string,
+  args: Record<string, unknown>,
+) => PromiseLike<{
+  data: unknown;
+  error: unknown;
+}>;
+
 interface UserBanModerationState {
   is_banned: boolean;
   is_permanent_ban: boolean;
@@ -246,6 +269,187 @@ function parseAdminUserPageRecord(
   };
 }
 
+/**
+ * Validates the shared JSON response returned by both user-restriction RPCs.
+ * For ordinary User Management, expectedUserId ensures the RPC cannot return
+ * a result for a different account. Report moderation derives the user from
+ * the pending report, so it validates that the returned ID is present instead.
+ */
+function parseAdminUserRestrictionResult(
+  value: unknown,
+  expectedAction: AdminUserRestrictionAction,
+  expectedUserId?: string,
+): AdminUserRestrictionResult {
+  if (!isPlainRecord(value)) {
+    throw new Error("The moderation RPC returned an invalid result.");
+  }
+
+  const {
+    userId,
+    action,
+    isBanned,
+    isMuted,
+    isPermanentBan,
+    isEffectivelyBanned,
+    isEffectivelyMuted,
+    banExpiresAt,
+    muteExpiresAt,
+  } = value;
+
+  if (
+    typeof userId !== "string" ||
+    !userId.trim() ||
+    (expectedUserId !== undefined && userId !== expectedUserId) ||
+    action !== expectedAction ||
+    typeof isBanned !== "boolean" ||
+    typeof isMuted !== "boolean" ||
+    typeof isPermanentBan !== "boolean" ||
+    typeof isEffectivelyBanned !== "boolean" ||
+    typeof isEffectivelyMuted !== "boolean" ||
+    !isNullableDatabaseString(banExpiresAt) ||
+    !isNullableDatabaseString(muteExpiresAt)
+  ) {
+    throw new Error("The moderation RPC returned an invalid result.");
+  }
+
+  return {
+    userId,
+    action: expectedAction,
+    isBanned,
+    isMuted,
+    isPermanentBan,
+    banExpiresAt,
+    muteExpiresAt,
+    isEffectivelyBanned,
+    isEffectivelyMuted,
+  };
+}
+
+/**
+ * Calls a restriction RPC through a narrow compatibility signature. This is
+ * needed for the report-specific wrapper until generated Supabase types know
+ * about that function; it is also safe to use for the existing restriction RPC.
+ */
+async function callAdminUserRestrictionRpc(
+  adminClient: SupabaseClient,
+  functionName: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const rpc = adminClient.rpc as unknown as AdminRestrictionRpc;
+  const { data, error } = await rpc.call(
+    adminClient,
+    functionName,
+    args,
+  );
+
+  if (error) throwAdminRpcError(error);
+
+  return data;
+}
+
+/**
+ * Synchronizes Supabase Auth's ban with the authoritative database state.
+ * The database is re-read after each Auth change to handle concurrent changes
+ * and bans that expire while the Auth request is in flight.
+ */
+export async function syncAdminUserAuthBan(
+  adminClient: SupabaseClient,
+  userId: string,
+): Promise<void> {
+  for (
+    let attempt = 1;
+    attempt <= authBanSyncMaxAttempts;
+    attempt += 1
+  ) {
+    const moderationBefore = await getUserBanModerationState(
+      adminClient,
+      userId,
+    );
+    const updateStartedAt = Date.now();
+    const banDuration = getAuthBanDuration(moderationBefore, updateStartedAt);
+
+    const { error: authError } = await adminClient.auth.admin.updateUserById(
+      userId,
+      { ban_duration: banDuration },
+    );
+
+    if (authError) {
+      console.error(
+        "[admin] Supabase Auth ban synchronization failed:",
+        authError.message,
+      );
+      throw new AdminAuthSyncError(
+        "The database restriction state is saved, but Supabase Auth sign-in access could not be synchronized.",
+      );
+    }
+
+    const moderationAfter = await getUserBanModerationState(
+      adminClient,
+      userId,
+    );
+    const verificationTime = Date.now();
+    const beforeSnapshot = getEffectiveBanSnapshot(
+      moderationBefore,
+      verificationTime,
+    );
+    const afterSnapshot = getEffectiveBanSnapshot(
+      moderationAfter,
+      verificationTime,
+    );
+    const databaseStateChanged = !sameEffectiveBanSnapshot(
+      beforeSnapshot,
+      afterSnapshot,
+    );
+    const banExpiredDuringSynchronization =
+      !afterSnapshot.isBanned && banDuration !== "none";
+
+    if (!databaseStateChanged && !banExpiredDuringSynchronization) {
+      return;
+    }
+  }
+
+  throw new AdminAuthSyncError(
+    "The account's database ban changed repeatedly during synchronization. The database state remains authoritative; retry Auth synchronization.",
+  );
+}
+
+/**
+ * Performs post-commit Auth synchronization for actions that change ban state.
+ * The database RPC has already committed before this helper runs, so failures
+ * are reported as partial success rather than implying the DB action rolled back.
+ */
+async function syncAuthBanAfterRestriction(
+  adminClient: SupabaseClient,
+  result: AdminUserRestrictionResult,
+  operationLabel: string,
+): Promise<void> {
+  if (
+    result.action !== "ban_temporary" &&
+    result.action !== "ban_permanent" &&
+    result.action !== "unban"
+  ) {
+    return;
+  }
+
+  try {
+    await syncAdminUserAuthBan(adminClient, result.userId);
+  } catch (error: unknown) {
+    const detail =
+      error instanceof Error
+        ? error.message
+        : "Unknown Auth synchronization failure.";
+
+    console.error(
+      `[admin] ${operationLabel} was committed, but Auth synchronization failed:`,
+      error,
+    );
+
+    throw new AdminAuthSyncError(
+      `The database restriction was saved successfully, but Supabase Auth synchronization failed. ${detail}`,
+    );
+  }
+}
+
 export async function getAdminUsersPage(
   client: SupabaseClient,
   adminUserId: string,
@@ -366,71 +570,10 @@ export async function updateAdminUserRole(
 }
 
 /**
- * Synchronizes Supabase Auth's ban with the authoritative database state.
- * The database is re-read after each Auth change to handle concurrent changes
- * and bans that expire while the Auth request is in flight.
+ * Applies a restriction through the regular User Management RPC.
+ * This remains the only path used by User Management and intentionally does
+ * not attach Community Report provenance to its audit event.
  */
-export async function syncAdminUserAuthBan(
-  adminClient: SupabaseClient,
-  userId: string,
-): Promise<void> {
-  for (
-    let attempt = 1;
-    attempt <= authBanSyncMaxAttempts;
-    attempt += 1
-  ) {
-    const moderationBefore = await getUserBanModerationState(
-      adminClient,
-      userId,
-    );
-    const updateStartedAt = Date.now();
-    const banDuration = getAuthBanDuration(moderationBefore, updateStartedAt);
-
-    const { error: authError } = await adminClient.auth.admin.updateUserById(
-      userId,
-      { ban_duration: banDuration },
-    );
-
-    if (authError) {
-      console.error(
-        "[admin] Supabase Auth ban synchronization failed:",
-        authError.message,
-      );
-      throw new AdminAuthSyncError(
-        "The database restriction state is saved, but Supabase Auth sign-in access could not be synchronized.",
-      );
-    }
-
-    const moderationAfter = await getUserBanModerationState(
-      adminClient,
-      userId,
-    );
-    const verificationTime = Date.now();
-    const beforeSnapshot = getEffectiveBanSnapshot(
-      moderationBefore,
-      verificationTime,
-    );
-    const afterSnapshot = getEffectiveBanSnapshot(
-      moderationAfter,
-      verificationTime,
-    );
-    const databaseStateChanged = !sameEffectiveBanSnapshot(
-      beforeSnapshot,
-      afterSnapshot,
-    );
-    const banExpiredDuringSynchronization =
-      !afterSnapshot.isBanned && banDuration !== "none";
-
-    if (!databaseStateChanged && !banExpiredDuringSynchronization) {
-      return;
-    }
-  }
-
-  throw new AdminAuthSyncError(
-    "The account's database ban changed repeatedly during synchronization. The database state remains authoritative; retry Auth synchronization.",
-  );
-}
-
 export async function applyAdminUserRestriction(
   adminClient: SupabaseClient,
   adminUserId: string,
@@ -439,71 +582,91 @@ export async function applyAdminUserRestriction(
   durationSeconds: number | null,
   reason: string | null,
 ): Promise<AdminUserRestrictionResult> {
-  const { data, error } = await adminClient.rpc("admin_set_user_restriction", {
-    p_admin_user_id: adminUserId,
-    p_target_user_id: userId,
-    p_action: action,
-    p_duration_seconds: durationSeconds,
-    p_reason: reason,
-  });
+  const data = await callAdminUserRestrictionRpc(
+    adminClient,
+    "admin_set_user_restriction",
+    {
+      p_admin_user_id: adminUserId,
+      p_target_user_id: userId,
+      p_action: action,
+      p_duration_seconds: durationSeconds,
+      p_reason: reason,
+    },
+  );
 
-  if (error) throwAdminRpcError(error);
-
-  if (!isPlainRecord(data)) {
-    throw new Error("The moderation RPC returned an invalid result.");
-  }
-
-  if (
-    data.userId !== userId ||
-    data.action !== action ||
-    typeof data.isBanned !== "boolean" ||
-    typeof data.isMuted !== "boolean" ||
-    typeof data.isPermanentBan !== "boolean" ||
-    typeof data.isEffectivelyBanned !== "boolean" ||
-    typeof data.isEffectivelyMuted !== "boolean" ||
-    !isNullableDatabaseString(data.banExpiresAt) ||
-    !isNullableDatabaseString(data.muteExpiresAt)
-  ) {
-    throw new Error("The moderation RPC returned an invalid result.");
-  }
-
-  // The RPC has committed the database restriction and audit event. Auth sync
-  // is subsequent work, so report partial success if that step fails.
-  if (
-    action === "ban_temporary" ||
-    action === "ban_permanent" ||
-    action === "unban"
-  ) {
-    try {
-      await syncAdminUserAuthBan(adminClient, userId);
-    } catch (error: unknown) {
-      const detail =
-        error instanceof Error
-          ? error.message
-          : "Unknown Auth synchronization failure.";
-
-      console.error(
-        "[admin] Restriction was committed, but Auth synchronization failed:",
-        error,
-      );
-
-      throw new AdminAuthSyncError(
-        `The database restriction was saved successfully, but Supabase Auth synchronization failed. ${detail}`,
-      );
-    }
-  }
-
-  return {
-    userId,
+  const result = parseAdminUserRestrictionResult(
+    data,
     action,
-    isBanned: data.isBanned,
-    isMuted: data.isMuted,
-    isPermanentBan: data.isPermanentBan,
-    banExpiresAt: data.banExpiresAt,
-    muteExpiresAt: data.muteExpiresAt,
-    isEffectivelyBanned: data.isEffectivelyBanned,
-    isEffectivelyMuted: data.isEffectivelyMuted,
-  };
+    userId,
+  );
+
+  await syncAuthBanAfterRestriction(
+    adminClient,
+    result,
+    "User Management restriction",
+  );
+
+  return result;
+}
+
+/**
+ * Applies a mute or ban initiated from a specific Community Report.
+ *
+ * The database wrapper resolves the reported user from the report itself and
+ * records exact report provenance in the audit event. This is intentionally
+ * separate from applyAdminUserRestriction so ordinary User Management actions
+ * cannot award the Community Watcher badge.
+ */
+export async function applyAdminUserRestrictionFromCommunityReport(
+  adminClient: SupabaseClient,
+  adminUserId: string,
+  reportId: number,
+  action: AdminCommunityReportRestrictionAction,
+  durationSeconds: number | null,
+  reason: string | null,
+): Promise<AdminUserRestrictionResult> {
+  if (typeof adminUserId !== "string" || !adminUserId.trim()) {
+    throw new AdminInputError("An administrator ID is required.");
+  }
+
+  if (!Number.isSafeInteger(reportId) || reportId <= 0) {
+    throw new AdminInputError("A valid Community Report ID is required.");
+  }
+
+  if (
+    action !== "mute" &&
+    action !== "ban_temporary" &&
+    action !== "ban_permanent"
+  ) {
+    throw new AdminInputError(
+      "Community Reports support mute and ban actions only.",
+    );
+  }
+
+  const data = await callAdminUserRestrictionRpc(
+    adminClient,
+    "admin_set_user_restriction_from_community_report",
+    {
+      p_admin_user_id: adminUserId,
+      p_report_id: reportId,
+      p_action: action,
+      p_duration_seconds: durationSeconds,
+      p_reason: reason,
+    },
+  );
+
+  const result = parseAdminUserRestrictionResult(
+    data,
+    action,
+  );
+
+  await syncAuthBanAfterRestriction(
+    adminClient,
+    result,
+    "Community Report restriction",
+  );
+
+  return result;
 }
 
 export async function getAdminUserModerationHistory(

@@ -1,5 +1,18 @@
-import type { AdminRouteRecord, AdminRouteStop, AdminTransitPointRecord, AdminTransportTypeRecord } from "../types";
-import { isNullableBoolean, isNullableRecord, isNullableString, isPositiveInteger, isRecord } from "./common";
+import type {
+  AdminRouteRecord,
+  AdminRouteStop,
+  AdminTransitPointRecord,
+  AdminTransportTypeRecord,
+} from "../types";
+
+import {
+  isNullableBoolean,
+  isNullableRecord,
+  isNullableString,
+  isPositiveInteger,
+  isRecord,
+  isValidDateString,
+} from "./common";
 
 function isRoutePoint(value: unknown): boolean {
   if (
@@ -39,25 +52,38 @@ function isAdminRouteStop(value: unknown): value is AdminRouteStop {
 
   const hasTerminal = value.terminal_id !== null;
   const hasStop = value.stop_id !== null;
+
   if (hasTerminal === hasStop) return false;
 
   const isStopRecord = (record: Record<string, unknown>) =>
     isRoutePoint(record) &&
     isNullableString(record.description) &&
-    (record.stop_type === null || record.stop_type === "road_stop" || record.stop_type === "train_station");
+    (record.stop_type === null ||
+      record.stop_type === "road_stop" ||
+      record.stop_type === "train_station");
 
-  if (!isNullableRecord(value.terminals, isRoutePoint) || !isNullableRecord(value.stops, isStopRecord)) {
+  if (
+    !isNullableRecord(value.terminals, isRoutePoint) ||
+    !isNullableRecord(value.stops, isStopRecord)
+  ) {
     return false;
   }
 
   if (
     hasTerminal &&
-    (!isRecord(value.terminals) || value.terminals.id !== value.terminal_id || value.stops !== null)
+    (!isRecord(value.terminals) ||
+      value.terminals.id !== value.terminal_id ||
+      value.stops !== null)
   ) {
     return false;
   }
 
-  if (hasStop && (!isRecord(value.stops) || value.stops.id !== value.stop_id || value.terminals !== null)) {
+  if (
+    hasStop &&
+    (!isRecord(value.stops) ||
+      value.stops.id !== value.stop_id ||
+      value.terminals !== null)
+  ) {
     return false;
   }
 
@@ -68,6 +94,7 @@ export function isAdminRouteRecord(value: unknown): value is AdminRouteRecord {
   if (
     !isRecord(value) ||
     !isPositiveInteger(value.id) ||
+    !isValidDateString(value.created_at) ||
     typeof value.name !== "string" ||
     !isPositiveInteger(value.transport_type_id) ||
     typeof value.is_active !== "boolean" ||
@@ -97,10 +124,13 @@ export function isAdminRouteRecord(value: unknown): value is AdminRouteRecord {
   );
 }
 
-export function isAdminTransitPointRecord(value: unknown): value is AdminTransitPointRecord {
+export function isAdminTransitPointRecord(
+  value: unknown,
+): value is AdminTransitPointRecord {
   if (
     !isRecord(value) ||
     !isPositiveInteger(value.id) ||
+    !isValidDateString(value.created_at) ||
     typeof value.name !== "string" ||
     !(value.description === undefined || isNullableString(value.description)) ||
     !(
@@ -130,10 +160,13 @@ export function isAdminTransitPointRecord(value: unknown): value is AdminTransit
   );
 }
 
-export function isAdminTransportTypeRecord(value: unknown): value is AdminTransportTypeRecord {
+export function isAdminTransportTypeRecord(
+  value: unknown,
+): value is AdminTransportTypeRecord {
   return (
     isRecord(value) &&
     isPositiveInteger(value.id) &&
+    isValidDateString(value.created_at) &&
     typeof value.name === "string" &&
     typeof value.color === "string"
   );
@@ -143,5 +176,6 @@ export function parseAdminRoutes(value: unknown): AdminRouteRecord[] {
   if (!Array.isArray(value) || !value.every(isAdminRouteRecord)) {
     throw new Error("Admin service returned an invalid response.");
   }
+
   return value as AdminRouteRecord[];
 }

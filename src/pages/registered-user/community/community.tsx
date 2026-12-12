@@ -1,35 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
-  Bell,
-  Car,
   EyeOff,
+  FileText,
   Flag,
-  Home as HomeIcon,
   ImagePlus,
-  MapPin,
+  Medal,
+  MessageCircle,
   MessageSquare,
   Plus,
+  Route,
   Send,
+  ShieldAlert,
+  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   X,
+  type LucideIcon,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import qrouteWhiteLogo from "@/assets/White Qroute Logo.png";
+import {useLocation,useNavigate,} from "react-router-dom";
 import { CommunityPostMap } from "@/components/map/CommunityPostMap";
+import PageHeader from "@/components/map-layout/PageHeader";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import { useAccountProfile } from "@/components/account/accountProfileStore";
+import ProfileDropdown from "@/components/account/profiledropdown";
+import { AppSidebar } from "@/components/sidebar";
 import {
   createCommunityComment,
   createCommunityPost,
   getCommunityAccess,
+  getCommunityAuthorBadges,
   getCommunityComments,
   getCommunityPost,
   getCommunityProfilePhotoUrls,
   getCommunityPosts,
   getMyCommunityVotes,
   getCommunityVoteStates,
+  isCommunityMutedError,
   removeCommunityVote,
   removeCommunityPostPhotos,
   reportCommunityTarget,
@@ -50,6 +57,7 @@ import type {
   CommunityReportTarget,
   CommunityVoteType,
 } from "@/lib/community";
+import type { QRouteBadgeKey } from "@/lib/badges";
 import {
   COMMUNITY_REPORT_REASONS,
   validateCommunityReportDraft,
@@ -66,6 +74,7 @@ import type {
 
 interface CommunityProps {
   currentUserId: string | null;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
@@ -74,14 +83,79 @@ type Target = "start" | "destination";
 type PendingPhoto = { file: File; name: string; dataUrl: string };
 
 const MAX_PHOTOS = 5;
+// ============================================================
+// NOTIFICATION SHORTCUT TYPES
+// ============================================================
 
-const navItems = [
-  { label: "Recents", icon: HomeIcon, path: "/home" },
-  { label: "Saved", icon: MapPin, path: "/saved" },
-  { label: "Your Contribution", icon: Car, path: "/contribution" },
-  { label: "Community", icon: MessageSquare, path: "/community" },
-];
+interface CommunityNotificationShortcut {
+  relatedEntityType?: unknown;
+  relatedEntityId?: unknown;
+  metadata?: unknown;
+}
 
+// ============================================================
+// NOTIFICATION SHORTCUT HELPERS
+// ============================================================
+
+function isRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+/**
+ * Reads the target community post ID from React Router state.
+ *
+ * The notification's relatedEntityId is the community post ID.
+ * Metadata is retained as a fallback for older notification rows.
+ */
+function getNotificationCommunityPostId(
+  state: unknown,
+): string | null {
+  if (!isRecord(state)) {
+    return null;
+  }
+
+  const shortcut = state.notificationShortcut as
+    | CommunityNotificationShortcut
+    | undefined;
+
+  if (!shortcut || !isRecord(shortcut)) {
+    return null;
+  }
+
+  if (
+    typeof shortcut.relatedEntityType !== "string" ||
+    shortcut.relatedEntityType.trim().toLowerCase() !==
+      "community_post"
+  ) {
+    return null;
+  }
+
+  if (
+    typeof shortcut.relatedEntityId === "string" &&
+    shortcut.relatedEntityId.trim()
+  ) {
+    return shortcut.relatedEntityId.trim();
+  }
+
+  if (!isRecord(shortcut.metadata)) {
+    return null;
+  }
+
+  const metadataPostId =
+    shortcut.metadata.post_id ??
+    shortcut.metadata.postId;
+
+  return typeof metadataPostId === "string" &&
+    metadataPostId.trim()
+    ? metadataPostId.trim()
+    : null;
+}
 const formatDate = (value: string) =>
   new Date(value).toLocaleString("en-PH", {
     dateStyle: "medium",
@@ -163,11 +237,95 @@ function CommunityAuthorAvatar({
   );
 }
 
+type CommunityBadgePresentation = {
+  label: string;
+  icon: LucideIcon;
+  color: string;
+  background: string;
+};
+
+const COMMUNITY_BADGE_PRESENTATION: Record<
+  QRouteBadgeKey,
+  CommunityBadgePresentation
+> = {
+  community_voice: {
+    label: "Community Voice",
+    icon: MessageCircle,
+    color: "text-amber-700",
+    background: "bg-amber-50",
+  },
+  route_poster: {
+    label: "Route Poster",
+    icon: FileText,
+    color: "text-slate-600",
+    background: "bg-slate-100",
+  },
+  community_watcher: {
+    label: "Community Watcher",
+    icon: ShieldCheck,
+    color: "text-blue-700",
+    background: "bg-blue-50",
+  },
+  route_builder: {
+    label: "Route Builder",
+    icon: Route,
+    color: "text-emerald-700",
+    background: "bg-emerald-50",
+  },
+  nice_try: {
+    label: "Nice Try",
+    icon: Medal,
+    color: "text-violet-700",
+    background: "bg-violet-50",
+  },
+};
+
+function CommunityAuthorBadges({
+  badgeKeys,
+}: {
+  badgeKeys: QRouteBadgeKey[];
+}) {
+  if (!badgeKeys.length) return null;
+
+  const badgeNames = badgeKeys
+    .map((badgeKey) => COMMUNITY_BADGE_PRESENTATION[badgeKey].label);
+
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1"
+      role="group"
+      aria-label={`Earned badges: ${badgeNames.join(", ")}`}
+    >
+      {badgeKeys.map((badgeKey) => {
+        const badge = COMMUNITY_BADGE_PRESENTATION[badgeKey];
+        const Icon = badge.icon;
+
+        return (
+          <span
+            key={badgeKey}
+            title={badge.label}
+            role="img"
+            aria-label={badge.label}
+            className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${badge.background} ${badge.color}`}
+          >
+            <Icon size={12} aria-hidden="true" strokeWidth={2.4} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export default function Community({
   currentUserId,
+  isAdmin = false,
   onLogout,
 }: CommunityProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const notificationPostIdFromState =
+    getNotificationCommunityPostId(location.state);
   const { account, userId: profileUserId } = useAccountProfile();
   const profileAccount = profileUserId === currentUserId ? account : null;
   const [posts, setPosts] = useState<CommunityPost[]>([]);
@@ -176,7 +334,12 @@ export default function Community({
     userId: string | null;
     urls: Record<string, CommunityAuthorPhotoUrls>;
   }>({ userId: null, urls: {} });
+  const [communityBadges, setCommunityBadges] = useState<{
+    authorIdsKey: string;
+    byAuthorId: Record<string, QRouteBadgeKey[]>;
+  }>({ authorIdsKey: "", byAuthorId: {} });
   const [votes, setVotes] = useState<Record<string, CommunityVoteType>>({});
+  const [voteAnimationTokens, setVoteAnimationTokens] = useState<Record<string, { like: number; dislike: number }>>({});
   const [votesUserId, setVotesUserId] = useState<string | null>(null);
   const [communityAccessUserId, setCommunityAccessUserId] = useState<string | null>(null);
   const [hasCommunityRole, setHasCommunityRole] = useState(false);
@@ -184,6 +347,28 @@ export default function Community({
   const [locations, setLocations] = useState<ExistingPoint[]>([]);
   const [transportTypes, setTransportTypes] = useState<TransportTypeOption[]>([]);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  // ============================================================
+  // NOTIFICATION POST SHORTCUT STATE
+  // ============================================================
+
+  const [notificationPost, setNotificationPost] =
+    useState<CommunityPost | null>(null);
+
+  const [notificationPostId, setNotificationPostId] =
+    useState<string | null>(null);
+
+  const [notificationPostLoading, setNotificationPostLoading] =
+    useState(false);
+
+  const [notificationPostError, setNotificationPostError] =
+    useState("");
+
+  const notificationPostRef = useRef<CommunityPost | null>(null);
+
+  const activeNotificationPostIdRef =
+    useRef<string | null>(null);
+
+  const notificationPostRequestRef = useRef(0);
   const [mapRecenterRequests, setMapRecenterRequests] = useState<Record<string, number>>({});
   const [feedFilter, setFeedFilter] = useState<FeedFilter>("Public Feed");
   const [comments, setComments] = useState<Record<string, CommunityComment[]>>({});
@@ -197,7 +382,7 @@ export default function Community({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loginPrompt, setLoginPrompt] = useState("");
-  const [profileMenu, setProfileMenu] = useState(false);
+  const [showMutedActionPopup, setShowMutedActionPopup] = useState(false);
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reportTarget, setReportTarget] = useState<CommunityReportTarget | null>(null);
@@ -227,10 +412,16 @@ export default function Community({
   );
   const communityAuthorIds = useMemo(() => [...new Set([
     ...posts.map((post) => post.author_id),
+    notificationPost?.author_id,
     ...Object.values(comments).flat().map((comment) => comment.author_id),
   ].filter((authorId): authorId is string =>
     typeof authorId === "string" && authorId.trim().length > 0,
-  ))].sort(), [posts, comments]);
+  ))].sort(), [posts, comments, notificationPost]);
+  const communityAuthorIdsKey = communityAuthorIds.join(",");
+  const communityBadgesByAuthorId =
+    communityBadges.authorIdsKey === communityAuthorIdsKey
+      ? communityBadges.byAuthorId
+      : {};
   const communityPhotoUrls =
     communityPhotos.userId === (currentUserId ?? "anonymous")
       ? communityPhotos.urls
@@ -341,7 +532,9 @@ export default function Community({
       setSelectedPostId((current) =>
         current && nextPosts.some((post) => post.id === current)
           ? current
-          : nextPosts[0]?.id ?? null,
+          : activeNotificationPostIdRef.current ??
+            nextPosts[0]?.id ??
+            null,
       );
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load community posts.");
@@ -393,7 +586,166 @@ export default function Community({
       });
     return () => { active = false; };
   }, [feedFilter, currentUserId]);
+// ============================================================
+// OPEN COMMUNITY POST FROM NOTIFICATION
+// ============================================================
 
+useEffect(() => {
+  const requestedPostId = notificationPostIdFromState;
+
+  if (!requestedPostId) {
+    return;
+  }
+
+  let active = true;
+
+  const requestVersion =
+    ++notificationPostRequestRef.current;
+
+  activeNotificationPostIdRef.current = requestedPostId;
+
+  setNotificationPostId(requestedPostId);
+  setNotificationPost(null);
+  notificationPostRef.current = null;
+
+  setNotificationPostError("");
+  setNotificationPostLoading(true);
+
+  setSelectedPostId(requestedPostId);
+
+  // The post detail request supplies its own comments.
+  setCommentsOpen((previous) => ({
+    ...previous,
+    [requestedPostId]: true,
+  }));
+
+  const consumeShortcut = () => {
+    navigate(
+      `${location.pathname}${location.search}${location.hash}`,
+      {
+        replace: true,
+        state: null,
+      },
+    );
+  };
+
+  if (!currentUserId) {
+    setNotificationPostError(
+      "Sign in to open this Community post.",
+    );
+
+    setNotificationPostLoading(false);
+    consumeShortcut();
+
+    return () => {
+      active = false;
+    };
+  }
+
+  void getCommunityPost(
+    requestedPostId,
+    currentUserId,
+  )
+    .then(({ post, comments: postComments }) => {
+      if (
+        !active ||
+        requestVersion !== notificationPostRequestRef.current
+      ) {
+        return;
+      }
+
+      if (post.id !== requestedPostId) {
+        throw new Error("The returned Community post did not match the requested post.");
+      }
+
+      // Keep the exact notification target available even when it
+      // is older than the normal feed limit or hidden from the feed.
+      notificationPostRef.current = post;
+      setNotificationPost(post);
+
+      setPosts((previous) => {
+        const alreadyExists = previous.some(
+          (item) => item.id === post.id,
+        );
+
+        if (alreadyExists) {
+          return previous.map((item) =>
+            item.id === post.id ? post : item,
+          );
+        }
+
+        return [post, ...previous];
+      });
+
+      setSelectedPostId(post.id);
+
+      // Reuse the existing comment merge logic and avoid
+      // replacing comments that arrived through realtime.
+      mergeCommunityComments(
+        post.id,
+        postComments,
+      );
+
+      setCommentsOpen((previous) => ({
+        ...previous,
+        [post.id]: true,
+      }));
+
+      // Hidden posts are available in the owner's My Posts view.
+      // The server remains responsible for deciding whether the
+      // signed-in user is allowed to retrieve the hidden post.
+      if (
+        post.is_hidden &&
+        post.author_id === currentUserId
+      ) {
+        setFeedFilter("My Posts");
+      }
+    })
+    .catch((loadError: unknown) => {
+      if (
+        !active ||
+        requestVersion !== notificationPostRequestRef.current
+      ) {
+        return;
+      }
+
+      console.warn(
+        "Unable to open Community notification post:",
+        loadError,
+      );
+
+      setNotificationPostError(
+        "This post is no longer available in your Community view. It may have been hidden or removed, or your account may not have permission to view it.",
+      );
+    })
+    .finally(() => {
+      if (
+        !active ||
+        requestVersion !== notificationPostRequestRef.current
+      ) {
+        return;
+      }
+
+      setNotificationPostLoading(false);
+
+      // Consume the shortcut after the request finishes. This
+      // prevents the same navigation state from reopening it
+      // when the user refreshes or revisits this history entry.
+      consumeShortcut();
+    });
+
+  return () => {
+    active = false;
+  };
+}, [
+  notificationPostIdFromState,
+  currentUserId,
+  navigate,
+  location.pathname,
+  location.search,
+  location.hash,
+  mergeCommunityComments,
+]);
   useEffect(() => {
     let active = true;
     if (!currentUserId) return;
@@ -459,6 +811,40 @@ export default function Community({
     communityAuthorIds,
     communityPhotos,
   ]);
+
+  // Badges are public Community identity markers. The database RPC returns
+  // only earned badge keys for authors who appear in visible posts/comments.
+  useEffect(() => {
+    let active = true;
+    const authorIds = communityAuthorIdsKey
+      ? communityAuthorIdsKey.split(",")
+      : [];
+
+    if (!authorIds.length) {
+      setCommunityBadges({ authorIdsKey: "", byAuthorId: {} });
+      return () => {
+        active = false;
+      };
+    }
+
+    void getCommunityAuthorBadges(authorIds)
+      .then((byAuthorId) => {
+        if (!active) return;
+        setCommunityBadges({ authorIdsKey: communityAuthorIdsKey, byAuthorId });
+      })
+      .catch((badgeError: unknown) => {
+        if (!active) return;
+        setCommunityBadges({
+          authorIdsKey: communityAuthorIdsKey,
+          byAuthorId: {},
+        });
+        console.warn("Unable to load Community author badges:", badgeError);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [communityAuthorIdsKey]);
 
   useEffect(() => {
     let active = true;
@@ -550,7 +936,9 @@ export default function Community({
       setSelectedPostId((current) =>
         current && freshPosts.some((post) => post.id === current)
           ? current
-          : freshPosts[0]?.id ?? null,
+          : activeNotificationPostIdRef.current ??
+            freshPosts[0]?.id ??
+            null,
       );
 
       const votesByPost = new Map(ownVotes.map((vote) => [vote.post_id, vote.vote_type]));
@@ -617,6 +1005,7 @@ export default function Community({
           author_display_name: payload.author_display_name,
           content: payload.content,
           created_at: payload.created_at,
+          is_deleted: false,
         });
         if (commentsOpenRef.current[payload.post_id]) {
           void getCommunityComments([payload.post_id], currentUserId)
@@ -685,11 +1074,64 @@ export default function Community({
     getVoteRevision,
   ]);
 
-  // The API already applies the selected scope and visibility rules.
-  const visiblePosts = posts;
-  const selectedPost = visiblePosts.find((post) => post.id === selectedPostId)
-    ?? visiblePosts[0]
-    ?? null;
+// ============================================================
+// VISIBLE POSTS
+// ============================================================
+
+// Keep the notification target visible even when it is outside
+// the normal feed limit or absent from the current feed response.
+const visiblePosts = useMemo(() => {
+  if (
+    !notificationPost ||
+    posts.some((post) => post.id === notificationPost.id)
+  ) {
+    return posts;
+  }
+
+  return [
+    notificationPost,
+    ...posts,
+  ];
+}, [
+  posts,
+  notificationPost,
+]);
+
+const selectedPost =
+  visiblePosts.find(
+    (post) => post.id === selectedPostId,
+  ) ??
+  visiblePosts[0] ??
+  null;
+
+// ============================================================
+// SCROLL TO NOTIFICATION POST
+// ============================================================
+
+useEffect(() => {
+  if (
+    loading ||
+    !notificationPostId ||
+    !notificationPost ||
+    notificationPost.id !== notificationPostId
+  ) {
+    return;
+  }
+
+  const target = document.getElementById(
+    `community-post-${notificationPostId}`,
+  );
+
+  target?.scrollIntoView({
+    behavior: "smooth",
+    block: "center",
+  });
+}, [
+  loading,
+  notificationPostId,
+  notificationPost,
+  visiblePosts,
+]);
 
   const filteredLocations = (query: string) => {
     const normalized = query.trim().toLowerCase();
@@ -810,7 +1252,17 @@ export default function Community({
       if (uploadedPhotoPaths.length) {
         await removeCommunityPostPhotos(uploadedPhotoPaths).catch(() => undefined);
       }
-      setError(submitError instanceof Error ? submitError.message : "Unable to publish your post.");
+
+      if (isCommunityMutedError(submitError)) {
+        setError("");
+        setShowMutedActionPopup(true);
+      } else {
+        setError(
+          submitError instanceof Error
+            ? submitError.message
+            : "Unable to publish your post.",
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -847,12 +1299,59 @@ export default function Community({
           : await removeCommunityVote(post.id);
         applyVoteStates([savedState], new Map([[post.id, revision]]));
       } catch (voteError) {
+        // A mute only blocks creating/changing a vote. Removing an existing
+        // vote is intentionally still allowed.
+        const mutedFailure =
+          nextVote !== null && isCommunityMutedError(voteError);
+
+        if (mutedFailure) {
+          setError("");
+          setShowMutedActionPopup(true);
+        }
+
         if (getVoteRevision(post.id) === revision) {
+          let refreshed = false;
+
           try {
             const [savedState] = await getCommunityVoteStates([post.id]);
-            if (savedState) applyVoteStates([savedState], new Map([[post.id, revision]]));
+
+            if (savedState) {
+              applyVoteStates(
+                [savedState],
+                new Map([[post.id, revision]]),
+              );
+              refreshed = true;
+            }
           } catch {
-            setError(voteError instanceof Error ? voteError.message : "Unable to save your vote.");
+            // Fall through and restore the last known vote below.
+          }
+
+          if (!refreshed) {
+            if (currentVote) {
+              requestedVotesRef.current[post.id] = currentVote;
+            } else {
+              delete requestedVotesRef.current[post.id];
+            }
+
+            setVotes((previous) => {
+              const next = { ...previous };
+
+              if (currentVote) {
+                next[post.id] = currentVote;
+              } else {
+                delete next[post.id];
+              }
+
+              return next;
+            });
+
+            if (!mutedFailure) {
+              setError(
+                voteError instanceof Error
+                  ? voteError.message
+                  : "Unable to save your vote.",
+              );
+            }
           }
         }
       }
@@ -892,7 +1391,17 @@ export default function Community({
       addCommunityCommentOnce(created);
       setCommentDrafts((previous) => ({ ...previous, [postId]: "" }));
     } catch (commentError) {
-      setError(commentError instanceof Error ? commentError.message : "Unable to submit your comment.");
+      if (isCommunityMutedError(commentError)) {
+        setError("");
+        setShowMutedActionPopup(true);
+        return;
+      }
+
+      setError(
+        commentError instanceof Error
+          ? commentError.message
+          : "Unable to submit your comment.",
+      );
     }
   };
 
@@ -947,11 +1456,16 @@ export default function Community({
       setError("");
       setNotice("Your report was submitted successfully.");
     } catch (reportErrorValue) {
-      setReportError(
-        reportErrorValue instanceof Error
-          ? reportErrorValue.message
-          : "Unable to submit your report.",
-      );
+      if (isCommunityMutedError(reportErrorValue)) {
+        setReportError("");
+        setShowMutedActionPopup(true);
+      } else {
+        setReportError(
+          reportErrorValue instanceof Error
+            ? reportErrorValue.message
+            : "Unable to submit your report.",
+        );
+      }
     } finally {
       setReportSubmitting(false);
     }
@@ -1014,53 +1528,26 @@ export default function Community({
 
   return (
     <main className="relative min-h-screen bg-[#f7f7f7] text-gray-900">
-      <aside className="fixed inset-y-0 left-0 z-[2000] flex w-[64px] flex-col border-r border-white/10 bg-[#0f2a47] text-white sm:w-[72px] lg:w-[250px]">
-        <button type="button" onClick={() => navigate("/")} title="Home" className="mx-auto mt-7 flex h-[75px] w-full items-center justify-center px-2 hover:bg-white/10 lg:px-5">
-          <img src={qrouteWhiteLogo} alt="QRoute" className="max-h-full max-w-full object-contain" />
-        </button>
-        <nav className="mt-8 flex flex-col gap-1.5 px-2 lg:px-3">
-          {navItems.map(({ label, icon: Icon, path }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => navigate(path)}
-              title={label}
-              className={`group flex h-[46px] w-full items-center justify-center rounded-xl px-2 text-left lg:justify-start lg:px-3 ${label === "Community" ? "bg-[#d9dee3] font-semibold text-[#0f2a47]" : "font-medium text-white hover:bg-white/15"}`}
-            >
-              <Icon size={19} className="lg:mr-3" /><span className="hidden lg:inline">{label}</span>
-            </button>
-          ))}
-        </nav>
-      </aside>
+      <AppSidebar
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
+        activeItem="Community"
+        onRequireLogin={promptLogin}
+      />
 
       <div className="ml-[64px] min-h-screen sm:ml-[72px] lg:ml-[250px]">
-        <header className="fixed left-[64px] right-0 top-0 z-[1500] flex h-[86px] items-center justify-between border-b border-gray-200 bg-white px-3 shadow-sm sm:left-[72px] sm:px-5 lg:left-[250px]">
-          <div>
-            <h1 className="text-xl font-bold text-[#12395A]">QRoute Community</h1>
-            <p className="text-xs text-gray-500">Share commute questions and local experiences.</p>
-          </div>
+        <PageHeader title="QRoute Community" description="Share commute questions and local experiences." className="fixed left-[64px] right-0 top-0 z-[1500] min-h-[104px] min-w-0 sm:left-[72px] lg:left-[250px]">
           <div className="relative flex items-center gap-3">
-            <Bell size={19} className="text-gray-500" />
-            <button type="button" onClick={() => setProfileMenu((open) => !open)} aria-label="Profile menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e8eef3] text-[#12395A]">
-              <AccountAvatar
-                key={currentUserId ?? "anonymous"}
-                account={profileAccount}
-                className="h-full w-full"
-                iconSize={23}
-              />
-            </button>
-            {profileMenu && (
-              <div className="absolute right-0 top-12 z-[3000] w-36 rounded-xl bg-white p-2 shadow-lg">
-                {currentUserId ? <>
-                  <button type="button" onClick={() => navigate("/profile")} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100">Account</button>
-                  <button type="button" onClick={() => { void onLogout(); navigate("/"); }} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100">Log out</button>
-                </> : <button type="button" onClick={() => navigate("/login")} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-100">Sign in</button>}
-              </div>
-            )}
-          </div>
-        </header>
+  <ProfileDropdown
+    currentUserId={currentUserId}
+    onLogout={async () => {
+      onLogout();
+    }}
+  />
+</div>
+        </PageHeader>
 
-        <div className="mx-auto max-w-[1050px] px-5 pb-10 pt-[106px]">
+        <div className="mx-auto max-w-[1050px] px-5 pb-10 pt-[124px]">
           <section className="min-w-0">
             <button
               type="button"
@@ -1083,12 +1570,64 @@ export default function Community({
               <button type="button" onClick={() => void reloadPosts()} aria-label="Refresh posts" className="ml-auto rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 hover:bg-gray-100">Refresh</button>
             </div>
 
-            {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-            {notice && <p role="status" className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+            {notificationPostLoading && (
+              <p
+                role="status"
+                className="mt-4 rounded-lg border border-[#6355F5]/20 bg-[#F7F6FF] px-4 py-3 text-sm text-[#5145C9]"
+              >
+                Opening the Community post from your notification…
+              </p>
+            )}
+
+            {notificationPostError && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+              >
+                {notificationPostError}
+              </p>
+            )}
+
+            {error && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                {error}
+              </p>
+            )}
+
+            {notice && (
+              <p
+                role="status"
+                className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
+              >
+                {notice}
+              </p>
+            )}
             {loading ? <p role="status" className="mt-6 rounded-xl bg-white p-8 text-center text-sm text-gray-500">Loading community posts…</p> : (
               <div className="mt-4 space-y-3">
                 {visiblePosts.map((post) => (
-                  <article key={post.id} className={`rounded-xl border bg-white p-4 shadow-sm ${selectedPost?.id === post.id ? "border-[#12395A] ring-1 ring-[#12395A]/15" : "border-gray-200"}`}>
+                  <article
+                    id={`community-post-${post.id}`}
+                    key={post.id}
+                    className={`rounded-xl border bg-white p-4 shadow-sm transition-all duration-300 ${
+                      notificationPostId === post.id
+                        ? "border-[#6355F5] ring-2 ring-[#6355F5]/20"
+                        : selectedPost?.id === post.id
+                          ? "border-[#12395A] ring-1 ring-[#12395A]/15"
+                          : "border-gray-200"
+                    }`}
+                  >
+                    {notificationPostId === post.id && (
+                      <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[#EEEDFF] px-3 py-1.5 text-[11px] font-semibold text-[#6355F5]">
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-[#6355F5]"
+                        />
+                        Opened from notification
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <CommunityAuthorAvatar
@@ -1103,6 +1642,9 @@ export default function Community({
                         <div className="min-w-0">
                           <p className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
                             <span className="truncate">{post.author_display_name}</span>
+                            <CommunityAuthorBadges
+                              badgeKeys={communityBadgesByAuthorId[post.author_id ?? ""] ?? []}
+                            />
                             {post.author_is_admin && (
                               <span aria-label="Admin" className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]">
                                 Admin
@@ -1185,8 +1727,8 @@ export default function Community({
                       </div>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
-                      <button type="button" onClick={() => void reactToPost(post, "upvote")} aria-pressed={currentUserId === votesUserId && votes[post.id] === "upvote"} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "upvote" ? "bg-green-50 text-green-700" : "text-gray-600 hover:bg-gray-100"}`}><ThumbsUp size={16} />{post.upvotes}</button>
-                      <button type="button" onClick={() => void reactToPost(post, "downvote")} aria-pressed={currentUserId === votesUserId && votes[post.id] === "downvote"} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "downvote" ? "bg-red-50 text-red-700" : "text-gray-600 hover:bg-gray-100"}`}><ThumbsDown size={16} />{post.downvotes}</button>
+                      <button type="button" onClick={() => { setVoteAnimationTokens((previous) => ({ ...previous, [post.id]: { like: (previous[post.id]?.like ?? 0) + 1, dislike: previous[post.id]?.dislike ?? 0 } })); void reactToPost(post, "upvote"); }} aria-pressed={currentUserId === votesUserId && votes[post.id] === "upvote"} className={`community-reaction community-reaction-like inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "upvote" ? "bg-green-50 text-green-700" : "text-gray-600 hover:bg-gray-100"}`}><span key={`like-${post.id}-${voteAnimationTokens[post.id]?.like ?? 0}`} className={`community-reaction-icon ${(voteAnimationTokens[post.id]?.like ?? 0) > 0 ? "community-reaction-animate-like" : ""}`}><ThumbsUp size={16} /></span>{post.upvotes}</button>
+                      <button type="button" onClick={() => { setVoteAnimationTokens((previous) => ({ ...previous, [post.id]: { like: previous[post.id]?.like ?? 0, dislike: (previous[post.id]?.dislike ?? 0) + 1 } })); void reactToPost(post, "downvote"); }} aria-pressed={currentUserId === votesUserId && votes[post.id] === "downvote"} className={`community-reaction community-reaction-dislike inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm ${currentUserId === votesUserId && votes[post.id] === "downvote" ? "bg-red-50 text-red-700" : "text-gray-600 hover:bg-gray-100"}`}><span key={`dislike-${post.id}-${voteAnimationTokens[post.id]?.dislike ?? 0}`} className={`community-reaction-icon ${(voteAnimationTokens[post.id]?.dislike ?? 0) > 0 ? "community-reaction-animate-dislike" : ""}`}><ThumbsDown size={16} /></span>{post.downvotes}</button>
                       <button type="button" onClick={() => void toggleComments(post.id)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm text-gray-600 hover:bg-gray-100"><MessageSquare size={16} />{post.comment_count} Comments</button>
                       {isCommunityUser && (
                         <>
@@ -1199,7 +1741,7 @@ export default function Community({
                     {commentsOpen[post.id] && (
                       <div className="mt-2 space-y-2 border-t border-gray-100 pt-3">
                         {commentsLoading[post.id] && <p role="status" className="text-sm text-gray-500">Loading comments…</p>}
-                        {(comments[post.id] ?? []).map((comment) => <div key={comment.id} className="rounded-lg bg-gray-50 px-3 py-2"><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-2"><CommunityAuthorAvatar photoUrl={communityPhotoUrls[comment.author_id ?? ""]?.profilePhotoUrl} googlePhotoUrl={communityPhotoUrls[comment.author_id ?? ""]?.googleProfilePhotoUrl ?? (comment.author_id === currentUserId ? profileAccount?.googleProfilePhotoUrl : null)} /><strong className="flex min-w-0 items-center gap-1.5 truncate text-xs"><span className="truncate">{comment.author_display_name}</span>{comment.author_is_admin && <span aria-label="Admin" className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]">Admin</span>}</strong></div><time className="shrink-0 text-[11px] text-gray-500">{formatDate(comment.created_at)}</time></div><p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{comment.content}</p>{isCommunityUser && <div className="mt-1 flex gap-2"><button type="button" onClick={() => openReportDialog({ kind: "comment", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report comment</button><button type="button" onClick={() => openReportDialog({ kind: "comment-author", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report author</button></div>}</div>)}
+                        {(comments[post.id] ?? []).map((comment) => <div key={comment.id} className="rounded-lg bg-gray-50 px-3 py-2"><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-2"><CommunityAuthorAvatar photoUrl={communityPhotoUrls[comment.author_id ?? ""]?.profilePhotoUrl} googlePhotoUrl={communityPhotoUrls[comment.author_id ?? ""]?.googleProfilePhotoUrl ?? (comment.author_id === currentUserId ? profileAccount?.googleProfilePhotoUrl : null)} /><strong className="flex min-w-0 items-center gap-1.5 truncate text-xs"><span className="truncate">{comment.author_display_name}</span><CommunityAuthorBadges badgeKeys={communityBadgesByAuthorId[comment.author_id ?? ""] ?? []} />{comment.author_is_admin && <span aria-label="Admin" className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#12395A]">Admin</span>}</strong></div><time className="shrink-0 text-[11px] text-gray-500">{formatDate(comment.created_at)}</time></div><p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{comment.content}</p>{isCommunityUser && <div className="mt-1 flex gap-2"><button type="button" onClick={() => openReportDialog({ kind: "comment", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report comment</button><button type="button" onClick={() => openReportDialog({ kind: "comment-author", commentId: comment.id })} className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs text-gray-600 hover:bg-gray-100"><Flag size={13} />Report author</button></div>}</div>)}
                         {!commentsLoading[post.id] && (comments[post.id]?.length ?? 0) === 0 && <p className="text-sm text-gray-500">No comments yet.</p>}
                         {currentUserId && isCommunityUser ? <div className="flex gap-2"><input maxLength={1000} value={commentDrafts[post.id] ?? ""} onChange={(event) => setCommentDrafts((previous) => ({ ...previous, [post.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") void submitComment(post.id); }} placeholder="Write a comment…" className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#12395A]" /><button type="button" onClick={() => void submitComment(post.id)} aria-label="Send comment" className="rounded-lg bg-[#12395A] px-3 text-white"><Send size={16} /></button></div> : <button type="button" onClick={currentUserId ? () => setError("A Registered User or Admin account is required to comment.") : promptLogin} className="text-sm font-medium text-[#12395A] underline">{currentUserId ? "Registered Users and Admins can comment" : "Sign in to comment"}</button>}
                       </div>
@@ -1313,11 +1855,93 @@ export default function Community({
         </div>
       )}
 
-      {loginPrompt && (
-        <div className="fixed inset-0 z-[6000] flex items-center justify-center bg-black/45 p-4" onClick={() => setLoginPrompt("")}>
-          <section role="dialog" aria-modal="true" className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl" onClick={(event) => event.stopPropagation()}><h2 className="text-lg font-semibold text-[#12395A]">Sign in to participate</h2><p className="mt-2 text-sm text-gray-600">{loginPrompt}</p><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setLoginPrompt("")} className="rounded-lg border border-gray-200 px-4 py-2 text-sm">Close</button><button type="button" onClick={() => navigate("/login")} className="rounded-lg bg-[#12395A] px-4 py-2 text-sm font-semibold text-white">Sign in</button></div></section>
+      
+      {showMutedActionPopup && (
+        <div
+          className="fixed inset-0 z-[7000] flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setShowMutedActionPopup(false)}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="community-muted-title"
+            aria-describedby="community-muted-description"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50">
+              <ShieldAlert size={28} className="text-red-600" />
+            </div>
+
+            <h2
+              id="community-muted-title"
+              className="mt-4 text-lg font-bold text-gray-900"
+            >
+              Your account is currently muted
+            </h2>
+
+            <p
+              id="community-muted-description"
+              className="mt-2 text-sm leading-relaxed text-gray-600"
+            >
+              Community participation is disabled while the mute is active.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setShowMutedActionPopup(false)}
+              className="mt-5 w-full rounded-lg bg-[#12395A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1b4b6f]"
+            >
+              Understood
+            </button>
+          </section>
         </div>
       )}
+
+      {loginPrompt && (
+        <div
+          className="fixed inset-0 z-[6000] flex items-center justify-center bg-black/30"
+          onClick={() => setLoginPrompt("")}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-[320px] rounded-xl bg-white p-6 text-center shadow-[0_4px_20px_rgba(0,0,0,0.2)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="text-[18px] font-semibold text-gray-900">
+              Sign in to access this
+            </h2>
+
+            <p className="mt-2 text-[12px] leading-relaxed text-gray-600">
+              Please log in or sign in to your QRoute account to access this
+              feature.
+            </p>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setLoginPrompt("")}
+                className="h-9 flex-1 rounded-[6px] border border-gray-300 bg-white text-[11px] font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginPrompt("");
+                  navigate("/login");
+                }}
+                className="h-9 flex-1 rounded-[6px] bg-[#6355F5] text-[11px] font-medium text-white hover:bg-[#5547E8]"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </main>
   );
 }

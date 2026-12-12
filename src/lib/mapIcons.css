@@ -1,0 +1,15 @@
+/*
+ * QRoute creates its terminal, stop, vehicle, and endpoint circles as
+ * Leaflet DivIcons. Keep their outer Leaflet element transparent so global
+ * Leaflet/theme styles cannot paint over the custom inline circle artwork.
+ */
+.qroute-map-div-icon {
+  display: block !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}

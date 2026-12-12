@@ -1,8 +1,20 @@
-import { Fragment, useEffect, useMemo } from "react";
-
-import { LocateFixed, MapPin } from "lucide-react";
 
 import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+
+import {
+  LocateFixed,
+  MapPin,
+  RefreshCw,
+  X,
+} from "lucide-react";
+
+import {
+  Circle,
   MapContainer,
   Marker,
   Popup,
@@ -49,7 +61,9 @@ import type {
 // ============================================================
 
 delete (
-  L.Icon.Default.prototype as L.Icon.Default & { _getIconUrl?: unknown }
+  L.Icon.Default.prototype as L.Icon.Default & {
+    _getIconUrl?: unknown;
+  }
 )._getIconUrl;
 
 L.Icon.Default.mergeOptions({
@@ -62,11 +76,15 @@ L.Icon.Default.mergeOptions({
 // ROUTE LINE STYLE
 // ============================================================
 
-function getRouteDashArray(routeId: number, transportName: string): string {
+function getRouteDashArray(
+  routeId: number,
+  transportName: string,
+): string {
   const normalizedName = transportName.toLowerCase();
 
   if (normalizedName.includes("bus")) return "3 7";
   if (normalizedName.includes("jeep")) return "12 7";
+
   return routeId % 2 === 0 ? "8 5" : "2 5";
 }
 
@@ -74,24 +92,145 @@ function getRouteDashArray(routeId: number, transportName: string): string {
 // CURRENT LOCATION MARKER
 // ============================================================
 
+/**
+ * Displays the latest GPS position.
+ *
+ * This component intentionally does not use useMap() and never moves
+ * the map camera. New GPS coordinates only update the marker and circle.
+ */
 function CurrentLocationMarker({
   position,
+  accuracy,
 }: {
   position: Coordinates | null;
+  accuracy: number | null;
+}) {
+  if (!position) return null;
+
+  const hasValidAccuracy =
+    accuracy !== null &&
+    Number.isFinite(accuracy) &&
+    accuracy > 0;
+
+  return (
+    <>
+      {/* GPS ACCURACY AREA */}
+      {hasValidAccuracy && (
+        <Circle
+          center={position}
+          radius={accuracy}
+          pathOptions={{
+            color: "#2563eb",
+            fillColor: "#3b82f6",
+            fillOpacity: 0.12,
+            opacity: 0.35,
+            weight: 1,
+          }}
+        />
+      )}
+
+      {/* CURRENT LOCATION DOT */}
+      <Marker
+        position={position}
+        icon={getMapIcon("current_location")}
+        zIndexOffset={2000}
+      >
+        <Popup>Your current location</Popup>
+      </Marker>
+    </>
+  );
+}
+
+// ============================================================
+// CURRENT LOCATION VIEWPORT
+// ============================================================
+
+/**
+ * Handles the initial GPS centering and exposes the Leaflet instance
+ * for the manual bottom-right recenter control.
+ *
+ * It deliberately does not respond to subsequent GPS position updates
+ * after the initial centering opportunity has been consumed.
+ */
+function CurrentLocationViewport({
+  position,
+  initialCenterEnabled,
+  hasExplicitMapTarget,
+  mapRef,
+}: {
+  position: Coordinates | null;
+  initialCenterEnabled: boolean;
+  hasExplicitMapTarget: boolean;
+  mapRef: { current: L.Map | null };
 }) {
   const map = useMap();
 
+  const initialCenterResolved = useRef(false);
+  const userMovedMap = useRef(false);
+
+  // ----------------------------------------------------------
+  // EXPOSE LEAFLET MAP INSTANCE
+  // ----------------------------------------------------------
+
   useEffect(() => {
-    if (position) moveToCurrentLocation(map, position);
-  }, [map, position]);
+    mapRef.current = map;
 
-  if (!position) return null;
+    return () => {
+      if (mapRef.current === map) {
+        mapRef.current = null;
+      }
+    };
+  }, [map, mapRef]);
 
-  return (
-    <Marker position={position} icon={getMapIcon("current_location")}>
-      <Popup>Your current location</Popup>
-    </Marker>
-  );
+  // ----------------------------------------------------------
+  // DETECT MANUAL MAP MOVEMENT
+  // ----------------------------------------------------------
+
+  useEffect(() => {
+    const handleUserDragStart = () => {
+      userMovedMap.current = true;
+    };
+
+    map.on("dragstart", handleUserDragStart);
+
+    return () => {
+      map.off("dragstart", handleUserDragStart);
+    };
+  }, [map]);
+
+  // ----------------------------------------------------------
+  // INITIAL GPS CENTERING
+  // ----------------------------------------------------------
+
+  useEffect(() => {
+    if (!position || initialCenterResolved.current) return;
+
+    /**
+     * Consume this opportunity on the first successful GPS fix.
+     *
+     * It must not be repeated when the GPS watcher supplies newer
+     * coordinates or a more accurate position.
+     */
+    initialCenterResolved.current = true;
+
+    // Preserve explicit navigation destinations.
+    if (
+      !initialCenterEnabled ||
+      hasExplicitMapTarget ||
+      userMovedMap.current
+    ) {
+      return;
+    }
+
+    moveToCurrentLocation(map, position);
+  }, [
+    map,
+    position,
+    initialCenterEnabled,
+    hasExplicitMapTarget,
+  ]);
+
+  return null;
 }
 
 // ============================================================
@@ -109,11 +248,14 @@ function RouteViewport({
     if (positions.length === 0) return;
 
     if (positions.length === 1) {
-      map.flyTo(positions[0], 16);
+      map.flyTo(positions[0], 16, {
+        duration: 0.8,
+      });
       return;
     }
 
     const bounds = L.latLngBounds(positions);
+
     map.flyToBounds(bounds, {
       paddingTopLeft: [
         Math.min(700, Math.max(260, map.getSize().x * 0.5)),
@@ -138,13 +280,18 @@ function PlaceViewport({
   position: Coordinates | null;
 }) {
   const map = useMap();
+
   const latitude = position?.[0];
   const longitude = position?.[1];
 
   useEffect(() => {
     if (latitude === undefined || longitude === undefined) return;
 
-    map.flyTo([latitude, longitude], 16, { duration: 0.6 });
+    map.flyTo(
+      [latitude, longitude],
+      16,
+      { duration: 0.6 },
+    );
   }, [map, latitude, longitude]);
 
   return null;
@@ -166,14 +313,21 @@ function PinnedMapViewport({
 
   useEffect(() => {
     if (location) {
-      map.flyTo(location.coordinates, 16, { duration: 0.6 });
+      map.flyTo(
+        location.coordinates,
+        16,
+        { duration: 0.6 },
+      );
     }
   }, [map, location]);
 
   if (!location) return null;
 
   return (
-    <Marker position={location.coordinates} icon={getMapIcon("boarding")}>
+    <Marker
+      position={location.coordinates}
+      icon={getMapIcon("boarding")}
+    >
       <Popup>{location.label}</Popup>
     </Marker>
   );
@@ -191,8 +345,8 @@ export function TransitMapCanvas({
   const {
     // Location
     currentPosition,
-    locationStatus,
-    requestCurrentLocation,
+    currentLocationAccuracy,
+    initialLocationCenterEnabled,
 
     // Selected place
     selectedPlace,
@@ -210,6 +364,10 @@ export function TransitMapCanvas({
     selectedRouteId,
     selectedRoute,
 
+    // Fare notification focus
+    fareVariantRouteIds,
+    fareVariantFocusReady,
+
     // Journey rendering
     journeyGeometry,
     isJourneyViewActive,
@@ -226,6 +384,34 @@ export function TransitMapCanvas({
     handlePlaceSelect,
     handleRouteLineSelect,
   } = map;
+
+  // ----------------------------------------------------------
+  // LEAFLET MAP REFERENCE
+  // ----------------------------------------------------------
+
+  const leafletMapRef = useRef<L.Map | null>(null);
+
+  // ----------------------------------------------------------
+  // EXPLICIT MAP TARGET
+  // ----------------------------------------------------------
+
+  /**
+   * These selections have priority over initial GPS centering.
+   *
+   * Explicit targets include:
+   * - selected places;
+   * - pinned community locations;
+   * - selected routes;
+   * - passenger journey segments;
+   * - fare-variant notification selections.
+   */
+  const hasExplicitMapTarget = Boolean(
+    selectedPlace ||
+    pinnedMapLocation ||
+    selectedRouteId ||
+    isJourneyViewActive ||
+    fareVariantRouteIds !== null
+  );
 
   // ----------------------------------------------------------
   // FINAL DEFENSIVE VISIBILITY CHECKS
@@ -292,15 +478,88 @@ export function TransitMapCanvas({
   // ----------------------------------------------------------
 
   /**
-   * While a passenger journey is active, frame only its segment. During
-   * saved-journey restoration, the segment may not be ready yet; in that
-   * case do not briefly frame the full route.
+   * Viewport priority:
+   *
+   * 1. Fare-variant notification:
+   *    Frame the union of every eligible route assigned to the affected
+   *    variant. Wait until all its route layers have finished loading.
+   *
+   * 2. Passenger journey:
+   *    Frame only the selected origin-to-destination segment.
+   *
+   * 3. Ordinary route/place selection:
+   *    Frame the eligible route geometry currently being displayed.
+   *
+   * The memoized positions prevent GPS marker updates from repeatedly
+   * triggering Leaflet camera movement.
    */
-  const routeViewportPositions = isJourneyViewActive
-    ? journeyGeometry?.positions ?? []
-    : eligibleRouteLayers.flatMap(
-        (layer) => layer.geometry?.positions ?? [],
-      );
+  const routeViewportPositions = useMemo(() => {
+    // --------------------------------------------------------
+    // ROAD FARE / PASSENGER DISCOUNT NOTIFICATION
+    // --------------------------------------------------------
+
+    if (fareVariantRouteIds !== null) {
+      // Wait until every affected route has completed loading or failed.
+      if (!fareVariantFocusReady) {
+        return [];
+      }
+
+      const targetRouteIds = new Set(fareVariantRouteIds);
+
+      // Include the geometry of all successfully loaded affected routes.
+      const routePositions = eligibleRouteLayers
+        .filter((layer) => targetRouteIds.has(layer.routeId))
+        .flatMap(
+          (layer) => layer.geometry?.positions ?? [],
+        );
+
+      // Also include all eligible map locations associated with the
+      // affected routes. This keeps the viewport useful if one route's
+      // geometry could not be calculated but its points remain available.
+      const targetPointPositions = visibleMarkerPoints
+        .filter((point) =>
+          point.routes.some(
+            ({ route }) =>
+              targetRouteIds.has(route.id) &&
+              isEligibleMapRoute(route),
+          ),
+        )
+        .map(
+          (point): Coordinates => [
+            point.latitude,
+            point.longitude,
+          ],
+        );
+
+      return [
+        ...routePositions,
+        ...targetPointPositions,
+      ];
+    }
+
+    // --------------------------------------------------------
+    // RAIL FARE / PASSENGER JOURNEY NOTIFICATION
+    // --------------------------------------------------------
+
+    if (isJourneyViewActive) {
+      return journeyGeometry?.positions ?? [];
+    }
+
+    // --------------------------------------------------------
+    // NORMAL ROUTE SELECTION
+    // --------------------------------------------------------
+
+    return eligibleRouteLayers.flatMap(
+      (layer) => layer.geometry?.positions ?? [],
+    );
+  }, [
+    fareVariantRouteIds,
+    fareVariantFocusReady,
+    isJourneyViewActive,
+    journeyGeometry?.positions,
+    eligibleRouteLayers,
+    visibleMarkerPoints,
+  ]);
 
   return (
     <section className="absolute inset-0 z-0 h-full w-full">
@@ -329,15 +588,33 @@ export function TransitMapCanvas({
             VIEWPORT AND LOCATION MARKERS
         ================================================== */}
 
-        {/* GPS and community pins are independent overlays. They are not
-            database transit locations and are never removed by the status
-            filters below. */}
-        <CurrentLocationMarker position={currentPosition} />
+        {/*
+          GPS and community pins are independent overlays. They are not
+          database transit locations and are never removed by the status
+          filters below.
+        */}
+
+        {/* INITIAL GPS CENTERING + LEAFLET MAP REFERENCE */}
+        <CurrentLocationViewport
+          position={currentPosition}
+          initialCenterEnabled={initialLocationCenterEnabled}
+          hasExplicitMapTarget={hasExplicitMapTarget}
+          mapRef={leafletMapRef}
+        />
+
+        {/* LIVE CURRENT LOCATION MARKER + ACCURACY CIRCLE */}
+        <CurrentLocationMarker
+          position={currentPosition}
+          accuracy={currentLocationAccuracy}
+        />
 
         <PlaceViewport
           position={
             selectedPlace && isEligibleMapPoint(selectedPlace)
-              ? [selectedPlace.latitude, selectedPlace.longitude]
+              ? [
+                  selectedPlace.latitude,
+                  selectedPlace.longitude,
+                ]
               : null
           }
         />
@@ -354,51 +631,63 @@ export function TransitMapCanvas({
         ================================================== */}
 
         {!isJourneyViewActive &&
-          eligibleRouteLayers.map(({ routeId, route, geometry }) => {
-            const isActive = routeId === Number(selectedRouteId);
-            const dashArray = getRouteDashArray(
-              routeId,
-              route.transport_types.name,
-            );
-            const geometryKey = getRouteGeometryKey(geometry.positions);
+          eligibleRouteLayers.map(
+            ({ routeId, route, geometry }) => {
+              const isActive =
+                routeId === Number(selectedRouteId);
 
-            if (geometry.positions.length < 2) return null;
+              const dashArray = getRouteDashArray(
+                routeId,
+                route.transport_types.name,
+              );
 
-            return (
-              <Fragment key={routeId}>
-                {/* White route outline */}
-                <Polyline
-                  positions={geometry.positions}
-                  pathOptions={{
-                    color: "#ffffff",
-                    weight: isActive ? 11 : 8,
-                    opacity: isActive ? 0.9 : 0.55,
-                  }}
-                />
+              const geometryKey =
+                getRouteGeometryKey(geometry.positions);
 
-                {/* Actual transport route */}
-                <Polyline
-                  positions={geometry.positions}
-                  pathOptions={{
-                    color: route.transport_types.color,
-                    weight: isActive ? 7 : 4,
-                    opacity: isActive ? 1 : 0.7,
-                    dashArray,
-                  }}
-                  eventHandlers={{
-                    click: () =>
-                      handleRouteLineSelect(
-                        getNextOverlappingRouteId(
-                          coincidentRouteIdsByGeometry.get(geometryKey) ?? [routeId],
-                          selectedRouteId ? Number(selectedRouteId) : null,
-                          routeId,
+              if (geometry.positions.length < 2) {
+                return null;
+              }
+
+              return (
+                <Fragment key={routeId}>
+                  {/* White route outline */}
+                  <Polyline
+                    positions={geometry.positions}
+                    pathOptions={{
+                      color: "#ffffff",
+                      weight: isActive ? 11 : 8,
+                      opacity: isActive ? 0.9 : 0.55,
+                    }}
+                  />
+
+                  {/* Actual transport route */}
+                  <Polyline
+                    positions={geometry.positions}
+                    pathOptions={{
+                      color: route.transport_types.color,
+                      weight: isActive ? 7 : 4,
+                      opacity: isActive ? 1 : 0.7,
+                      dashArray,
+                    }}
+                    eventHandlers={{
+                      click: () =>
+                        handleRouteLineSelect(
+                          getNextOverlappingRouteId(
+                            coincidentRouteIdsByGeometry.get(
+                              geometryKey,
+                            ) ?? [routeId],
+                            selectedRouteId
+                              ? Number(selectedRouteId)
+                              : null,
+                            routeId,
+                          ),
                         ),
-                      ),
-                  }}
-                />
-              </Fragment>
-            );
-          })}
+                    }}
+                  />
+                </Fragment>
+              );
+            },
+          )}
 
         {/* ==================================================
             PASSENGER JOURNEY SEGMENT
@@ -406,6 +695,9 @@ export function TransitMapCanvas({
 
             The journey line is extracted from the already-validated selected
             route geometry. It does not request a second OSRM route.
+
+            This is also used by rail-fare notifications to show the exact
+            station-to-station segment affected by the fare update.
         ================================================== */}
 
         {isJourneyViewActive &&
@@ -435,7 +727,7 @@ export function TransitMapCanvas({
           )}
 
         {/* ==================================================
-            ROUTE / JOURNEY VIEWPORT
+            ROUTE / JOURNEY / FARE VARIANT VIEWPORT
         ================================================== */}
 
         {routeViewportPositions.length > 0 && (
@@ -450,7 +742,9 @@ export function TransitMapCanvas({
             - full eligible points when nothing is selected;
             - route-associated points for a route selection;
             - the selected point plus the union of its serving routes for a
-              stop/terminal selection; or
+              stop/terminal selection;
+            - all points associated with the affected variant for fare
+              notifications; or
             - the selected journey route while a passenger journey is active.
 
             The canvas repeats point status checks and filters the route-mode
@@ -476,7 +770,10 @@ export function TransitMapCanvas({
                   point.latitude,
                   point.longitude,
                 ]
-              : [point.latitude, point.longitude];
+              : [
+                  point.latitude,
+                  point.longitude,
+                ];
 
           // ----------------------------------------------------
           // TRANSPORT MODES WITHIN THE ACTIVE ASSOCIATION SCOPE
@@ -507,13 +804,16 @@ export function TransitMapCanvas({
           const markerRouteAssociations =
             activeAssociationIds === null
               ? eligibleAssociations
-              : eligibleAssociations.filter(({ route }) =>
-                  activeAssociationIds.has(route.id),
+              : eligibleAssociations.filter(
+                  ({ route }) =>
+                    activeAssociationIds.has(route.id),
                 );
 
           markerRouteAssociations.forEach(({ route }) => {
             routeModes.set(route.transport_type_id, {
-              vehicleType: getMapVehicleType(route.transport_types.name),
+              vehicleType: getMapVehicleType(
+                route.transport_types.name,
+              ),
               color: route.transport_types.color,
             });
           });
@@ -524,7 +824,9 @@ export function TransitMapCanvas({
           if (modes.length === 0 && point.kind === "stop") {
             modes.push({
               vehicleType:
-                point.stop_type === "train_station" ? "train" : "other",
+                point.stop_type === "train_station"
+                  ? "train"
+                  : "other",
               color: "#2563eb",
             });
           }
@@ -551,9 +853,12 @@ export function TransitMapCanvas({
           // ----------------------------------------------------
 
           const isBoardingMarker =
-            routeStopIndex !== null && routeStopIndex === boardingIndex;
+            routeStopIndex !== null &&
+            routeStopIndex === boardingIndex;
+
           const isDestinationMarker =
-            routeStopIndex !== null && routeStopIndex === destinationIndex;
+            routeStopIndex !== null &&
+            routeStopIndex === destinationIndex;
 
           const terminalMode = modes[0] ?? {
             vehicleType: "other" as const,
@@ -591,14 +896,16 @@ export function TransitMapCanvas({
                     kind: "vehicle" as const,
                   }));
 
-          const offsetStart = -((markerModes.length - 1) * 9) / 2;
+          const offsetStart =
+            -((markerModes.length - 1) * 9) / 2;
 
           // ----------------------------------------------------
           // RENDER MARKERS
           // ----------------------------------------------------
 
           return markerModes.map((mode, modeIndex) => {
-            const displayOffsetX = offsetStart + modeIndex * 9;
+            const displayOffsetX =
+              offsetStart + modeIndex * 9;
 
             const icon =
               mode.kind !== "vehicle" &&
@@ -625,10 +932,14 @@ export function TransitMapCanvas({
                 position={position}
                 icon={icon}
                 alt={`${point.name} ${
-                  mode.kind === "vehicle" ? mode.vehicleType : mode.kind
+                  mode.kind === "vehicle"
+                    ? mode.vehicleType
+                    : mode.kind
                 }`}
                 title={`${point.name} — ${
-                  mode.kind === "vehicle" ? mode.vehicleType : mode.kind
+                  mode.kind === "vehicle"
+                    ? mode.vehicleType
+                    : mode.kind
                 }`}
                 zIndexOffset={isOnSelectedRoute ? 1000 : 500}
                 eventHandlers={{
@@ -646,11 +957,34 @@ export function TransitMapCanvas({
 
       <button
         type="button"
-        aria-label="Show my location"
-        title="Show my location"
-        disabled={locationStatus === "loading"}
-        onClick={() => void requestCurrentLocation()}
-        className="absolute bottom-10 right-4 z-[1000] flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        aria-label="Center map on my current location"
+        title={
+          currentPosition
+            ? "Center map on my current location"
+            : "Your current location is not available yet"
+        }
+        disabled={!currentPosition}
+        onClick={() => {
+          const latestPosition = currentPosition;
+          const leafletMap = leafletMapRef.current;
+
+          if (!latestPosition || !leafletMap) return;
+
+          // Recenter using the latest GPS fix.
+          // Do not request a new position or restart the watcher.
+          moveToCurrentLocation(
+            leafletMap,
+            latestPosition,
+          );
+        }}
+        className="
+          absolute bottom-10 right-4 z-[1000]
+          flex h-11 w-11 items-center justify-center
+          rounded-lg border border-slate-200
+          bg-white text-blue-600 shadow-md
+          transition-colors hover:bg-slate-50
+          disabled:cursor-not-allowed disabled:opacity-50
+        "
       >
         <LocateFixed size={20} aria-hidden="true" />
       </button>
@@ -674,44 +1008,116 @@ export function TransitMapStatus({
     showLocationPopup,
     locationStatus,
     locationError,
+    retryCurrentLocation,
+    dismissLocationPopup,
     terminalsLoading,
     terminalError,
   } = map;
 
+  const isPermissionDenied = locationStatus === "denied";
+
+  const showLocationError =
+    showLocationPopup &&
+    (
+      isPermissionDenied ||
+      locationStatus === "unavailable" ||
+      locationStatus === "error"
+    );
+
   return (
     <>
-      {/* LOCATION STATUS */}
-      {showLocationPopup && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="absolute bottom-5 right-20 z-[3000] max-w-sm rounded-xl bg-white px-4 py-3 text-sm shadow-lg"
-        >
-          {locationStatus === "loading" && (
-            <p className="text-gray-700">Getting your location...</p>
-          )}
+      {/* ==================================================
+          LOCATION ERROR NOTIFICATION
+      ================================================== */}
 
-          {locationStatus === "success" && (
-            <p className="text-green-700">
-              <MapPin size={16} className="mr-1 inline" />
-              Your location has been detected.
+      {showLocationError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="
+            fixed right-4 top-[112px] z-[4000]
+            w-[min(360px,calc(100vw-88px))]
+            rounded-xl border border-slate-200
+            bg-white p-4 shadow-xl
+            sm:top-[120px]
+          "
+        >
+          {/* HEADER */}
+          <div className="flex items-center gap-2">
+            <MapPin
+              size={19}
+              className={
+                isPermissionDenied
+                  ? "shrink-0 text-red-600"
+                  : "shrink-0 text-amber-600"
+              }
+            />
+
+            <p className="min-w-0 flex-1 text-sm font-semibold text-gray-900">
+              {isPermissionDenied
+                ? "Location permission denied"
+                : "Location unavailable"}
+            </p>
+
+            <button
+              type="button"
+              aria-label="Dismiss location notification"
+              title="Dismiss"
+              onClick={dismissLocationPopup}
+              className="
+                flex h-7 w-7 shrink-0 items-center
+                justify-center rounded-md text-gray-500
+                transition-colors hover:bg-gray-100
+                hover:text-gray-900
+              "
+            >
+              <X size={17} />
+            </button>
+          </div>
+
+          {/* DESCRIPTION */}
+          <p className="mt-2 text-sm leading-relaxed text-gray-600">
+            {locationError}
+          </p>
+
+          {isPermissionDenied && (
+            <p className="mt-1 text-xs leading-relaxed text-gray-500">
+              Your map remains fully usable. You may need to allow
+              location access through your browser&apos;s site settings
+              before trying again.
             </p>
           )}
 
-          {locationStatus === "error" && (
-            <p className="text-red-700">{locationError}</p>
-          )}
+          {/* RETRY */}
+          <button
+            type="button"
+            onClick={retryCurrentLocation}
+            className="
+              mt-3 inline-flex items-center gap-2
+              rounded-lg bg-blue-600 px-3 py-2
+              text-sm font-semibold text-white
+              transition-colors hover:bg-blue-700
+            "
+          >
+            <RefreshCw size={15} />
+            {isPermissionDenied ? "Try again" : "Retry location"}
+          </button>
         </div>
       )}
 
-      {/* TERMINAL STATUS */}
+      {/* ==================================================
+          TERMINAL STATUS
+      ================================================== */}
+
       {(terminalsLoading || terminalError) && (
         <div
           role={terminalError ? "alert" : "status"}
           className={terminalStatusClassName}
         >
           {terminalsLoading && (
-            <p className="text-gray-700">Loading saved terminals...</p>
+            <p className="text-gray-700">
+              Loading saved terminals...
+            </p>
           )}
 
           {terminalError && (
